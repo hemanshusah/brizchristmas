@@ -102,7 +102,9 @@ npm run build
 
 ---
 
-## 3. Deploy to GitHub Pages
+## 3. Deploy to GitHub Pages (optional; the site is on Vercel)
+
+The workflow is manual-only for now. To use it, add the `push` trigger back in `.github/workflows/deploy.yml` (the comment there shows how), then:
 
 1. Push this repo to GitHub.
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**

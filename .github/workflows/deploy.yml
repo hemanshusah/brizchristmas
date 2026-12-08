@@ -1,8 +1,11 @@
 name: Deploy to GitHub Pages
 
+# The site is hosted on Vercel, so this only runs when started by hand
+# (Actions → Deploy to GitHub Pages → Run workflow). To host on GitHub Pages instead,
+# turn on Settings → Pages → Source: GitHub Actions and add the push trigger back:
+#   push:
+#     branches: [main]
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
