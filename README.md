@@ -117,7 +117,7 @@ After the first deploy, paste the live link into WhatsApp to check the preview (
 ### Or deploy to Vercel
 
 1. Import the GitHub repo in Vercel. `vercel.json` already sets the build command, the `dist` output folder and the rewrite that makes `/masu` work.
-2. **Settings → Environment Variables**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production and Preview), then redeploy. Without them the site builds but can't load the headcount or save replies.
+2. **Settings → Environment Variables**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production and Preview), then redeploy. Without them the site builds but can't load the headcount or save replies (the build log warns about it). If you connected Supabase through Vercel's integration instead, its `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` variables work too.
 3. Leave `VITE_BASE` unset. `VITE_SITE_URL` defaults to the project's production domain; set it only for a custom domain.
 
 ---
