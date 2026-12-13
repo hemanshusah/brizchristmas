@@ -1,0 +1,158 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Game, GameResult, GameSettings, GameTeam, Player, TeamMember } from './logic'
+
+/* ── Public shapes (from games_public / games_me) ─────────────────────────── */
+
+export interface PublicTeam { index: number; label: string; members: string[] }
+export interface BoardEntry { rank: number; name: string; points: number; tied: boolean; left_early: boolean }
+export interface PodiumPlace { place: number; points: number; names: string[] }
+
+export interface PublicState {
+  now: string
+  version: number
+  visible: boolean
+  display_mode: 'leaderboard' | 'halftime'
+  rounds_left: number
+  rounds_total: number
+  hide_when_rounds_left: number
+  current: { id: number; name: string; status: 'upcoming' | 'live'; scored: boolean; format: string | null; number: number } | null
+  teams: PublicTeam[]
+  teams_shown_at: string | null
+  /** null while scores are hidden (or in half-time mode) */
+  board: BoardEntry[] | null
+  /** half-time mode: the top five names, no points */
+  top5: string[] | null
+  reveal: { started_at: string; stage: 0 | 1 | 2 | 3 | 4; podium: PodiumPlace[] } | null
+}
+
+export interface MyState {
+  player: { name: string; present: boolean; left_early: boolean }
+  task: { no: number | null; text: string | null; done: boolean; filmed: boolean }
+  team: { index: number; label: string; mates: string[] } | null
+  /** null while scores are hidden */
+  score: { points: number; rank: number; of: number; tied: boolean; above_rank: number | null; above_points: number | null } | null
+  public: PublicState
+}
+
+export interface RosterEntry { id: string; name: string; claimed: boolean }
+
+export interface HiddenTask { task_no: number; text: string }
+export interface AuditEntry { id: number; at: string; txid: number; organiser_email: string | null; action: string; undone: boolean }
+
+export interface AdminData {
+  settings: GameSettings
+  players: Player[]
+  games: Game[]
+  teams: GameTeam[]
+  members: TeamMember[]
+  results: GameResult[]
+  tasks: HiddenTask[]
+  lastAction: AuditEntry | null
+}
+
+const check = <T,>(r: { data: T; error: { message: string } | null }): T => {
+  if (r.error) throw new Error(r.error.message)
+  return r.data
+}
+
+/* ── Public ──────────────────────────────────────────────────────────────── */
+
+export const loadPublic = async (sb: SupabaseClient) => check(await sb.rpc('games_public')) as PublicState
+export const loadMe = async (sb: SupabaseClient, token: string) => check(await sb.rpc('games_me', { p_token: token })) as MyState | null
+export const loadRoster = async (sb: SupabaseClient) => check(await sb.rpc('games_roster')) as RosterEntry[]
+export const claim = async (sb: SupabaseClient, id: string) => check(await sb.rpc('games_claim', { p_player_id: id })) as string | null
+
+/* ── Organisers ──────────────────────────────────────────────────────────── */
+
+export async function loadAdmin(sb: SupabaseClient): Promise<AdminData> {
+  const [settings, players, games, teams, members, results, tasks, audit] = await Promise.all([
+    sb.from('game_settings').select('*').eq('id', 1).single(),
+    sb.from('players').select('*').order('name'),
+    sb.from('games').select('*').order('sort_order'),
+    sb.from('game_teams').select('*'),
+    sb.from('team_members').select('*'),
+    sb.from('game_results').select('*'),
+    sb.from('hidden_tasks').select('*').order('task_no'),
+    sb.from('audit_log').select('id, at, txid, organiser_email, action, undone').eq('undone', false).order('id', { ascending: false }).limit(1),
+  ])
+  return {
+    settings: check(settings) as GameSettings,
+    players: check(players) as Player[],
+    games: check(games) as Game[],
+    teams: check(teams) as GameTeam[],
+    members: check(members) as TeamMember[],
+    results: check(results) as GameResult[],
+    tasks: check(tasks) as HiddenTask[],
+    lastAction: ((check(audit) as AuditEntry[])[0] ?? null),
+  }
+}
+
+export function adminApi(sb: SupabaseClient) {
+  const rpc = async <T,>(fn: string, args?: Record<string, unknown>) => check(await sb.rpc(fn, args)) as T
+  const run = async (q: PromiseLike<{ error: { message: string } | null }>) => {
+    const { error } = await q
+    if (error) throw new Error(error.message)
+  }
+  return {
+    updateSettings: (patch: Partial<GameSettings>) => run(sb.from('game_settings').update(patch).eq('id', 1)),
+    addPlayer: (name: string, present: boolean) => run(sb.from('players').insert({ name: name.trim(), present })),
+    updatePlayer: (id: string, patch: Partial<Player>) => run(sb.from('players').update(patch).eq('id', id)),
+    deletePlayer: (id: string) => run(sb.from('players').delete().eq('id', id)),
+    updateGame: (id: number, patch: Partial<Game>) => run(sb.from('games').update(patch).eq('id', id)),
+    addGame: (g: Pick<Game, 'name' | 'scored' | 'format' | 'planned_minutes' | 'skip_priority' | 'sort_order'>) => run(sb.from('games').insert(g)),
+    deleteGame: (id: number) => run(sb.from('games').delete().eq('id', id)),
+    updateTask: (task_no: number, text: string) => run(sb.from('hidden_tasks').update({ text }).eq('task_no', task_no)),
+    reorder: (ids: number[]) => rpc<void>('games_reorder', { p_ids: ids }),
+    importRsvps: () => rpc<number>('games_import_rsvps'),
+    assignTasks: () => rpc<number>('games_assign_tasks'),
+    setTeams: (gameId: number, teams: string[][], alsoNext = false) =>
+      rpc<void>('games_set_teams', { p_game_id: gameId, p_teams: teams, p_also_next: alsoNext }),
+    saveResults: (gameId: number, places: (number | null)[]) => rpc<void>('games_save_results', { p_game_id: gameId, p_places: places }),
+    undo: () => rpc<string | null>('games_undo'),
+    resetClaim: (id: string) => rpc<void>('games_reset_claim', { p_player_id: id }),
+  }
+}
+export type AdminApi = ReturnType<typeof adminApi>
+
+/* ── Live updates ────────────────────────────────────────────────────────── */
+
+/**
+ * Calls `refresh` whenever anything in the games changes (every change bumps game_settings.version),
+ * when the tab becomes visible again, when the network comes back, and every 20 s as a safety net.
+ * `status(false)` while the realtime connection is down.
+ */
+export function watchGames(sb: SupabaseClient, refresh: () => void, status?: (live: boolean) => void): () => void {
+  let timer: number | undefined
+  const soon = () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(refresh, 120)
+  }
+  const channel = sb
+    .channel(`games-${Math.random().toString(36).slice(2)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'game_settings' }, soon)
+    .subscribe((s) => {
+      if (s === 'SUBSCRIBED') { status?.(true); soon() }
+      else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') status?.(false)
+    })
+  const onVisible = () => { if (document.visibilityState === 'visible') soon() }
+  const onOnline = () => soon()
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('online', onOnline)
+  window.addEventListener('focus', onOnline)
+  const poll = window.setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 20000)
+  return () => {
+    window.clearTimeout(timer)
+    window.clearInterval(poll)
+    document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('online', onOnline)
+    window.removeEventListener('focus', onOnline)
+    sb.removeChannel(channel)
+  }
+}
+
+/** Personal token remembered on this phone (from the shared /me link or a personal link). */
+const TOKEN_KEY = 'briz.games.token'
+export const savedToken = () => { try { return localStorage.getItem(TOKEN_KEY) } catch { return null } }
+export const saveToken = (t: string | null) => {
+  try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY) } catch { /* private mode */ }
+}

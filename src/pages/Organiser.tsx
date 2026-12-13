@@ -1,111 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { getBackend } from '../lib/api'
-import type { Backend, OrganiserSession } from '../lib/backend'
+import type { Backend } from '../lib/backend'
+import { OrganiserGate } from '../components/OrganiserGate'
 import type { EventSettings, OrganiserRow, Spend, Status } from '../lib/types'
 import { FOOD_LABEL, SPEND_LABEL, STATUS_LABEL } from '../lib/types'
 import { tally } from '../lib/tally'
 import { formatDateTime, fromKathmanduLocalInput, toKathmanduLocalInput } from '../lib/time'
 import { downloadCsv } from '../lib/csv'
 
-type Gate = 'loading' | 'signed-out' | 'no-access' | 'ok' | 'unconfigured'
-
 export default function Organiser() {
-  const [backend, setBackend] = useState<Backend | null>(null)
-  const [gate, setGate] = useState<Gate>('loading')
-  const [session, setSession] = useState<OrganiserSession | null>(null)
-
-  const check = useCallback(async (b: Backend) => {
-    const s = await b.organiserSession()
-    setSession(s)
-    if (!s || s.anonymous) return setGate('signed-out')
-    setGate((await b.isOrganiser()) ? 'ok' : 'no-access')
-  }, [])
-
-  useEffect(() => {
-    document.title = 'Organiser dashboard · Briz Christmas'
-    let off = () => {}
-    getBackend().then((b) => {
-      if (!b) return setGate('unconfigured')
-      setBackend(b)
-      check(b)
-      off = b.onAuthChange(() => check(b))
-    })
-    return () => off()
-  }, [check])
-
   return (
-    <div className="min-h-screen bg-bg">
-      <header className="hero-sky">
-        <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-5 py-6 sm:px-8">
-          <div>
-            <p className="text-[14px] text-ice">Briz Christmas Get-Together</p>
-            <h1 className="text-[30px] text-white sm:text-[36px]">Organiser dashboard</h1>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-white">
-            {gate === 'ok' && session?.email && <span className="text-[14px] text-ice">{session.email}</span>}
-            <Link to="/" className="btn btn-ghost btn-sm text-white">RSVP page</Link>
-            {(gate === 'ok' || gate === 'no-access') && (
-              <button type="button" className="btn btn-light btn-sm" onClick={async () => { await backend?.signOut(); check(backend!) }}>
-                Sign out
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-[1180px] px-5 py-8 sm:px-8">
-        {gate === 'loading' && <p className="text-muted">Checking your sign-in…</p>}
-        {gate === 'unconfigured' && <p role="alert">Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.</p>}
-        {gate === 'signed-out' && backend && <SignIn backend={backend} />}
-        {gate === 'no-access' && (
-          <div role="alert" className="card max-w-lg p-6">
-            <h2 className="text-[28px]">You don’t have access</h2>
-            <p className="mt-2 text-muted">
-              {session?.email ? <>You’re signed in as <strong className="text-ink">{session.email}</strong>, which isn’t on the organisers list.</> : 'This account isn’t on the organisers list.'}{' '}
-              Ask an organiser to add your email, or sign out and try another address.
-            </p>
-          </div>
-        )}
-        {gate === 'ok' && backend && <Dashboard backend={backend} />}
-      </main>
-    </div>
-  )
-}
-
-function SignIn({ backend }: { backend: Backend }) {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Please enter your email.')
-    if (!password) return setError('Please enter your password.')
-    setError('')
-    setBusy(true)
-    try {
-      await backend.signIn(email.trim(), password)
-      // onAuthChange re-checks access and opens the dashboard
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="card max-w-lg p-6">
-      <h2 className="text-[28px]">Organiser sign-in</h2>
-      <p className="mt-2 text-muted">For the organisers only.</p>
-      <label htmlFor="org-email" className="mt-5 block">Email</label>
-      <input id="org-email" type="email" autoComplete="username" className="field mt-1.5" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby="org-error" />
-      <label htmlFor="org-password" className="mt-4 block">Password</label>
-      <input id="org-password" type="password" autoComplete="current-password" className="field mt-1.5" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby="org-error" />
-      <p id="org-error" role="alert" className="mt-1.5 min-h-[1.25rem] text-[14px] text-berry">{error}</p>
-      <button className="btn btn-primary mt-3" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-    </form>
+    <OrganiserGate
+      title="Organiser dashboard"
+      docTitle="Organiser dashboard · Briz Christmas"
+      links={<Link to="/masu/games" className="btn btn-ghost btn-sm text-white">Games console</Link>}
+    >
+      {(backend) => (
+        <main className="mx-auto max-w-[1180px] px-5 py-8 sm:px-8">
+          <Dashboard backend={backend} />
+        </main>
+      )}
+    </OrganiserGate>
   )
 }
 
