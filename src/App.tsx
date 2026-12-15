@@ -28,6 +28,7 @@ export default function App() {
         />
         <Route path="/masu/games" element={wait(<GamesConsole />)} />
         <Route path="/masu/games/print/:what" element={wait(<GamesPrint />)} />
+        <Route path="/games" element={wait(<Scores />)} />
         <Route path="/scores" element={wait(<Scores />)} />
         <Route path="/me" element={wait(<Me />)} />
         <Route path="/me/:token" element={wait(<Me />)} />

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
 import type { Backend } from '../lib/backend'
 import { OrganiserGate } from '../components/OrganiserGate'
 import type { EventSettings, OrganiserRow, Spend, Status } from '../lib/types'
@@ -13,7 +12,7 @@ export default function Organiser() {
     <OrganiserGate
       title="Organiser dashboard"
       docTitle="Organiser dashboard · Briz Christmas"
-      links={<Link to="/masu/games" className="btn btn-ghost btn-sm text-white">Games console</Link>}
+      section="rsvps"
     >
       {(backend) => (
         <main className="mx-auto max-w-[1180px] px-5 py-8 sm:px-8">

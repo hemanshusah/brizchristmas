@@ -8,8 +8,25 @@ import {
 } from '../../components/games/ui'
 import { useMotionPref } from '../../lib/motionPref'
 
-/** TV leaderboard: /scores. Public, read-only, built for 1920×1080 at five metres. */
+/** Wide landscape screens get the TV layout; phones and portrait screens get a scrolling one. */
+function useWide() {
+  const q = '(min-width: 900px) and (orientation: landscape)'
+  const [wide, setWide] = useState(() => matchMedia(q).matches)
+  useEffect(() => {
+    const m = matchMedia(q)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+/**
+ * Public, view-only games board: /games (and /scores for the TV).
+ * Built for 1920×1080 at five metres; on phones it becomes a scrolling page.
+ */
 export default function Scores() {
+  const wide = useWide()
   const [state, setState] = useState<PublicState | null>(null)
   const [live, setLive] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -25,7 +42,7 @@ export default function Scores() {
   }, [])
 
   useEffect(() => {
-    document.title = 'Scores · Briz Christmas'
+    document.title = 'Games · Briz Christmas'
     if (!supabase) return
     refresh()
     return watchGames(supabase, refresh, setLive)
@@ -34,6 +51,8 @@ export default function Scores() {
   const offset = useServerOffset(state)
   useRevealTimer(state, offset, refresh)
   const freshTeams = useFreshTeams(state, offset)
+
+  if (!wide) return <Narrow state={state} failed={failed} live={live} freshTeams={freshTeams} />
 
   return (
     <div className="hero-sky relative h-screen w-screen overflow-hidden text-white">
@@ -96,6 +115,75 @@ export default function Scores() {
       {(!live || failed) && state && (
         <p className="absolute bottom-[1.5vh] right-[2vw] z-[3] text-[1.8vh] text-ice/80" role="status">Reconnecting…</p>
       )}
+    </div>
+  )
+}
+
+/** Phone layout: same information, normal type sizes, scrolls. */
+function Narrow({ state, failed, live, freshTeams }: { state: PublicState | null; failed: boolean; live: boolean; freshTeams: boolean }) {
+  return (
+    <div className="hero-sky relative min-h-screen overflow-x-hidden text-white">
+      <Snow />
+      <div className="relative z-[2] mx-auto max-w-[560px] px-4 pb-10 pt-5">
+        <h1 className="text-[34px] leading-tight">Briz Christmas Games</h1>
+        {state && <p className="mt-1 text-ice">{roundLabel(state) ?? 'That’s a wrap!'}</p>}
+        {!supabase ? (
+          <p className="mt-6">Scores aren’t connected yet.</p>
+        ) : !state ? (
+          <p className="mt-6 text-ice">{failed ? 'Can’t reach the scores. Retrying…' : 'Loading…'}</p>
+        ) : state.reveal && state.reveal.stage < 4 ? (
+          <section className="mt-6 rounded-[22px] bg-white/10 p-4"><RevealStage reveal={state.reveal} size="phone" /></section>
+        ) : (
+          <>
+            {freshTeams && state.teams.length > 0 && (
+              <section className="mt-5">
+                <h2 className="text-[24px]">Your new teams</h2>
+                <div className="mt-2"><TeamsGrid teams={state.teams} size="phone" /></div>
+              </section>
+            )}
+            <section className="mt-5 rounded-[22px] bg-white/10 p-4">
+              {state.board ? (
+                <>
+                  <h2 className="text-[24px]">{state.reveal?.stage === 4 ? 'Final standings' : 'Leaderboard'}</h2>
+                  {state.board.length === 0 ? (
+                    <p className="mt-2 text-ice">No scores yet. The first round is coming up!</p>
+                  ) : (
+                    <LayoutGroup>
+                      <ol className="mt-2">
+                        {state.board.map((r) => (
+                          <motion.li layout="position" key={r.name} className="flex min-h-[40px] items-center gap-3 border-b border-white/15 text-[17px]">
+                            <span className={`w-9 flex-none tabular-nums ${r.rank <= 3 ? 'text-gold' : 'text-ice'}`}>{r.rank}{r.tied ? '=' : ''}</span>
+                            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                            {r.tied && <span className="rounded-full bg-white/15 px-2 text-[11px] tracking-wide">TIED</span>}
+                            <span className="w-9 flex-none text-right font-medium tabular-nums">{r.points}</span>
+                          </motion.li>
+                        ))}
+                      </ol>
+                    </LayoutGroup>
+                  )}
+                </>
+              ) : state.top5 ? (
+                <>
+                  <h2 className="text-[24px]">Half-time top five</h2>
+                  <ol className="mt-2 space-y-1 text-[19px]">{state.top5.map((n) => <li key={n}>{n}</li>)}</ol>
+                  <p className="mt-2 text-[14px] text-ice">In no particular order of points.</p>
+                </>
+              ) : (
+                <p className="text-[22px] leading-snug" style={{ fontFamily: 'var(--font-display)' }}>{HIDDEN_MESSAGE}</p>
+              )}
+            </section>
+            {!freshTeams && state.teams.length > 0 && !state.reveal && (
+              <section className="mt-5">
+                <h2 className="text-[24px]">Teams</h2>
+                <div className="mt-2"><TeamsGrid teams={state.teams} size="phone" /></div>
+              </section>
+            )}
+            <p className="mt-6 text-center text-[14px] text-ice/85">Playing? <a href={`${import.meta.env.BASE_URL}me`} className="underline">Open your own score and secret mission</a></p>
+          </>
+        )}
+      </div>
+      {state?.reveal?.stage === 4 && <FinalConfetti />}
+      {(!live || failed) && state && <p className="fixed bottom-3 right-3 z-[3] text-[13px] text-ice/80" role="status">Reconnecting…</p>}
     </div>
   )
 }

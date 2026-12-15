@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
 import { OrganiserGate } from '../../components/OrganiserGate'
 import { supabase } from '../../lib/supabase'
 import { adminApi, loadAdmin, watchGames, type AdminApi, type AdminData } from '../../lib/games/api'
@@ -41,7 +40,7 @@ export default function Console() {
       compact
       title="Games"
       docTitle="Games console · Briz Christmas"
-      links={<Link to="/masu" className="btn btn-ghost btn-sm text-white">RSVPs</Link>}
+      section="games"
     >
       {() => (supabase ? <ConsoleBody /> : <p className="p-6">Supabase is not configured.</p>)}
     </OrganiserGate>

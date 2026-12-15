@@ -14,8 +14,11 @@ export function OrganiserGate({
   docTitle,
   links,
   compact,
+  section,
   children,
 }: {
+  /** shows the RSVPs | Games tab bar, with this one selected */
+  section?: 'rsvps' | 'games'
   title: string
   docTitle: string
   /** extra header links, shown once signed in */
@@ -83,6 +86,7 @@ export function OrganiserGate({
         </header>
       )}
 
+      {gate === 'ok' && section && <AdminTabs section={section} />}
       {gate === 'ok' && backend ? (
         children(backend)
       ) : (
@@ -138,5 +142,32 @@ function SignIn({ backend }: { backend: Backend }) {
       <p id="org-error" role="alert" className="mt-1.5 min-h-[1.25rem] text-[14px] text-berry">{error}</p>
       <button className="btn btn-primary mt-3" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
     </form>
+  )
+}
+
+/** Organiser area tabs: RSVPs (/masu) and Games (/masu/games). */
+function AdminTabs({ section }: { section: 'rsvps' | 'games' }) {
+  const tabs = [
+    { id: 'rsvps', label: 'RSVPs', to: '/masu' },
+    { id: 'games', label: 'Games', to: '/masu/games' },
+  ] as const
+  return (
+    <nav aria-label="Organiser sections" className="border-b border-line bg-card">
+      <div className={`mx-auto flex gap-1 px-3 ${section === 'games' ? 'max-w-[900px]' : 'max-w-[1180px] sm:px-6'}`}>
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            to={t.to}
+            aria-current={section === t.id ? 'page' : undefined}
+            className={`inline-flex min-h-[48px] items-center border-b-[3px] px-4 text-[16px] ${section === t.id ? 'border-blue font-medium text-ink' : 'border-transparent text-muted hover:text-ink'}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+        <Link to="/games" target="_blank" className="ml-auto inline-flex min-h-[48px] items-center px-3 text-[14.5px] text-muted hover:text-ink">
+          Public view ↗
+        </Link>
+      </div>
+    </nav>
   )
 }

@@ -37,7 +37,7 @@ export default function ScoresTab() {
             onClick={() => act(() => api.updateSettings({ teams_shown_at: new Date().toISOString() }), 'Teams on the TV for a minute')}>
             Show teams on TV
           </button>
-          <Link to="/scores" target="_blank" className="btn btn-ghost btn-sm">Open TV board ↗</Link>
+          <Link to="/games" target="_blank" className="btn btn-ghost btn-sm">Open public view ↗</Link>
         </div>
       </Section>
 
