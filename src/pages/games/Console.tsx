@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { OrganiserGate } from '../../components/OrganiserGate'
 import { supabase } from '../../lib/supabase'
 import { adminApi, loadAdmin, watchGames, type AdminApi, type AdminData } from '../../lib/games/api'
-import { computeBoard, roundsLeft, scoresVisible, type BoardRow } from '../../lib/games/logic'
+import { computeBoard, roundsLeft, scoresVisible, type BoardRow, type Game, type GameSettings, type Player } from '../../lib/games/logic'
 import SetupTab from './console/SetupTab'
 import CheckinTab from './console/CheckinTab'
 import RunTab from './console/RunTab'
@@ -16,10 +16,17 @@ export interface ConsoleCtx {
   data: AdminData
   api: AdminApi
   board: BoardRow[]
-  /** Run an organiser action: shows progress and errors, then reloads. Resolves true on success. */
-  act: <T>(fn: () => Promise<T>, done?: string | ((result: T) => string)) => Promise<boolean>
+  /**
+   * Run an organiser action: shows progress and errors, then reloads. Resolves true on success.
+   * With `optimistic`, the screen changes at once and the console stays usable while it saves.
+   */
+  act: <T>(fn: () => Promise<T>, done?: string | ((result: T) => string), optimistic?: (d: AdminData) => AdminData) => Promise<boolean>
   busy: boolean
   reload: () => Promise<void>
+  /** Instant edits (screen first, save in the background) */
+  setPlayer: (id: string, patch: Partial<Player>, done?: string) => Promise<boolean>
+  setGame: (id: number, patch: Partial<Game>, done?: string) => Promise<boolean>
+  setSettings: (patch: Partial<GameSettings>, done?: string) => Promise<boolean>
 }
 const Ctx = createContext<ConsoleCtx | null>(null)
 export const useConsole = () => useContext(Ctx)!
@@ -57,17 +64,35 @@ function ConsoleBody() {
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('briz.games.tab') as Tab) || 'run')
   const toastTimer = useRef<number | undefined>(undefined)
 
-  const reload = useCallback(async () => {
-    try {
-      setData(await loadAdmin(sb))
-    } catch (e) {
-      setError((e as Error).message)
+  // One load at a time; calls made meanwhile collapse into a single follow-up load.
+  const versionRef = useRef(-1)
+  const loading = useRef<Promise<void> | null>(null)
+  const again = useRef(false)
+  const reload = useCallback(async (): Promise<void> => {
+    if (loading.current) {
+      again.current = true
+      return loading.current
     }
+    loading.current = (async () => {
+      do {
+        again.current = false
+        try {
+          const d = await loadAdmin(sb)
+          versionRef.current = d.settings.version
+          setData(d)
+        } catch (e) {
+          setError((e as Error).message)
+        }
+      } while (again.current)
+      loading.current = null
+    })()
+    return loading.current
   }, [sb])
 
   useEffect(() => {
     reload()
-    return watchGames(sb, reload)
+    // Live changes (another organiser, or our own saves): skip versions we already have.
+    return watchGames(sb, (v) => { if (v == null || v > versionRef.current) reload() })
   }, [sb, reload])
 
   useEffect(() => { sessionStorage.setItem('briz.games.tab', tab) }, [tab])
@@ -78,9 +103,22 @@ function ConsoleBody() {
     toastTimer.current = window.setTimeout(() => setToast(''), 3500)
   }
 
-  const act = useCallback(async <T,>(fn: () => Promise<T>, done?: string | ((result: T) => string)) => {
-    setBusy(true)
+  const act = useCallback(async <T,>(fn: () => Promise<T>, done?: string | ((result: T) => string), optimistic?: (d: AdminData) => AdminData) => {
     setError('')
+    if (optimistic) {
+      setData((d) => (d ? optimistic(d) : d))
+      try {
+        const r = await fn()
+        if (done) flash(typeof done === 'function' ? done(r) : done)
+        reload()
+        return true
+      } catch (e) {
+        setError(friendly((e as Error).message))
+        reload() // put the screen back to what was saved
+        return false
+      }
+    }
+    setBusy(true)
     try {
       const r = await fn()
       await reload()
@@ -94,6 +132,13 @@ function ConsoleBody() {
     }
   }, [reload])
 
+  const setPlayer = useCallback((id: string, patch: Partial<Player>, done?: string) =>
+    act(() => api.updatePlayer(id, patch), done, (d) => ({ ...d, players: d.players.map((p) => (p.id === id ? { ...p, ...patch } : p)) })), [act, api])
+  const setGame = useCallback((id: number, patch: Partial<Game>, done?: string) =>
+    act(() => api.updateGame(id, patch), done, (d) => ({ ...d, games: d.games.map((g) => (g.id === id ? { ...g, ...patch } : g)) })), [act, api])
+  const setSettings = useCallback((patch: Partial<GameSettings>, done?: string) =>
+    act(() => api.updateSettings(patch), done, (d) => ({ ...d, settings: { ...d.settings, ...patch } })), [act, api])
+
   const board = useMemo(
     () => (data ? computeBoard(data.players, data.games, data.members, data.results, data.settings) : []),
     [data],
@@ -105,7 +150,7 @@ function ConsoleBody() {
 
   const visible = scoresVisible(data.settings, data.games)
   const left = roundsLeft(data.games)
-  const ctx: ConsoleCtx = { data, api, board, act, busy, reload }
+  const ctx: ConsoleCtx = { data, api, board, act, busy, reload, setPlayer, setGame, setSettings }
 
   const undo = () =>
     act(() => api.undo(), (what) => (what ? `Undone: ${what}` : 'Nothing to undo'))

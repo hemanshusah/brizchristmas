@@ -4,19 +4,12 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useMotionPref } from '../../lib/motionPref'
 import type { PodiumPlace, PublicState, PublicTeam } from '../../lib/games/api'
 import { ordinal } from '../../lib/games/logic'
+import { Bauble, placeTone, pxUnit, tvUnit, type Unit } from './decor'
 
 /* ── Team colours ────────────────────────────────────────────────────────── */
 
-// Blue, Green, White, Silver, Gold, Red (animals use the same order: Cow, Duck, Cat, Goat, Dog, Sheep)
-const SWATCH = [
-  { bg: '#2d5bd0', fg: '#ffffff', ring: '#8fb0ff' },
-  { bg: '#1f8a5b', fg: '#ffffff', ring: '#7fd6ad' },
-  { bg: '#ffffff', fg: '#0b2466', ring: '#cfe0ff' },
-  { bg: '#c9d3e6', fg: '#0b2466', ring: '#ffffff' },
-  { bg: '#f2c14e', fg: '#3a2a00', ring: '#ffe7a8' },
-  { bg: '#d83a4a', fg: '#ffffff', ring: '#ffb0b8' },
-]
-export const teamSwatch = (index: number) => SWATCH[index % SWATCH.length]
+export { teamSwatch } from './decor'
+import { teamSwatch } from './decor'
 
 export function TeamChip({ index, label, className = '' }: { index: number; label: string; className?: string }) {
   const s = teamSwatch(index)
@@ -70,28 +63,28 @@ export function useFreshTeams(state: PublicState | null, offset: number) {
 
 /* ── Reveal ──────────────────────────────────────────────────────────────── */
 
-const PLACE_STYLE: Record<number, { label: string; color: string }> = {
-  1: { label: '1st place', color: '#f2c14e' },
-  2: { label: '2nd place', color: '#dbe4f5' },
-  3: { label: '3rd place', color: '#e0a36b' },
-}
+const PLACE_NAME: Record<number, string> = { 1: 'First place', 2: 'Second place', 3: 'Third place' }
 
-/** Stages 0–3: drumroll, then 3rd, 2nd and 1st appear (tied players share a place). */
+/** Stages 0–3: drumroll, then 3rd, 2nd and 1st drop in as baubles (tied players share a place). */
 export function RevealStage({ reveal, size = 'tv' }: { reveal: NonNullable<PublicState['reveal']>; size?: 'tv' | 'phone' }) {
   const { motionOn } = useMotionPref()
   const tv = size === 'tv'
+  const u = tv ? tvUnit : pxUnit
   const byPlace = new Map(reveal.podium.map((p) => [p.place, p]))
   const waitingFor = reveal.stage === 0 ? 3 : reveal.stage === 1 ? 2 : reveal.stage === 2 ? 1 : null
   return (
     <div className="flex h-full w-full flex-col items-center justify-center text-center">
-      <p className={tv ? 'text-[3.4vh] text-ice' : 'text-[15px] text-ice'}>And the Briz Christmas champions are…</p>
-      <div className={`mt-[3vh] flex w-full items-end justify-center ${tv ? 'gap-[2.5vw]' : 'flex-col-reverse items-stretch gap-3'}`}>
+      <p className="eyebrow" style={{ fontSize: u(13) }}>The moment of truth</p>
+      <p className="font-display italic foil leading-tight" style={{ fontSize: u(tv ? 64 : 30) }}>And the champions are…</p>
+      <div className={`flex w-full items-start justify-center ${tv ? '' : 'flex-col-reverse items-stretch'}`} style={{ gap: u(tv ? 40 : 10), marginTop: u(tv ? 10 : 16) }}>
         {[2, 1, 3].map((place) => {
           const p = byPlace.get(place)
           return (
-            <div key={place} className={tv ? (place === 1 ? 'w-[30vw] order-2' : place === 2 ? 'w-[26vw] order-1' : 'w-[26vw] order-3') : ''}>
-              <AnimatePresence>
-                {p ? <PodiumCard p={p} tv={tv} /> : waitingFor === place ? <Drumroll key="d" tv={tv} place={place} /> : <div className={tv ? 'h-[20vh]' : 'hidden'} />}
+            <div key={place} className={tv ? 'flex-1' : ''} style={tv ? { order: place === 1 ? 2 : place === 2 ? 1 : 3, maxWidth: u(330) } : undefined}>
+              <AnimatePresence mode="wait">
+                {p ? <PodiumCard key="p" p={p} u={u} tv={tv} />
+                  : waitingFor === place ? <Drumroll key="d" tv={tv} place={place} />
+                  : <div key="e" style={{ height: tv ? u(240) : 0 }} />}
               </AnimatePresence>
             </div>
           )
@@ -102,21 +95,24 @@ export function RevealStage({ reveal, size = 'tv' }: { reveal: NonNullable<Publi
   )
 }
 
-function PodiumCard({ p, tv }: { p: PodiumPlace; tv: boolean }) {
-  const s = PLACE_STYLE[p.place]
+function PodiumCard({ p, u, tv }: { p: PodiumPlace; u: Unit; tv: boolean }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 40, scale: 0.85 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: 'spring', stiffness: 160, damping: 16 }}
-      className={`rounded-[22px] border-2 bg-white/10 ${tv ? 'px-[1.5vw] py-[3vh]' : 'px-4 py-4'}`}
-      style={{ borderColor: s.color }}
+      initial={{ opacity: 0, y: -120 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: 'spring', stiffness: 120, damping: 11 }}
+      className={`flex items-center ${tv ? 'flex-col' : 'gap-4 text-left'}`}
     >
-      <p className={tv ? 'text-[3vh] font-medium' : 'text-[15px] font-medium'} style={{ color: s.color }}>{s.label}</p>
-      <div className={tv ? (p.place === 1 ? 'mt-[1vh] text-[6vh] leading-[1.05]' : 'mt-[1vh] text-[4.6vh] leading-[1.05]') : 'mt-1 text-[26px] leading-tight'} style={{ fontFamily: 'var(--font-display)' }}>
-        {p.names.map((n) => <div key={n}>{n}</div>)}
+      <Bauble tone={placeTone(p.place)} width={u(tv ? (p.place === 1 ? 140 : 108) : 74)} drop={tv ? (p.place === 1 ? 0.15 : 0.5) : 0.15}>
+        <span className="font-display" style={{ fontSize: u(tv ? (p.place === 1 ? 70 : 54) : 38), color: p.place === 1 ? '#5a3c00' : p.place === 2 ? '#26324f' : '#4a2208', lineHeight: 1 }}>{p.place}</span>
+      </Bauble>
+      <div style={{ marginTop: tv ? u(10) : 0 }}>
+        <p className="eyebrow" style={{ fontSize: u(tv ? 13 : 11) }}>{PLACE_NAME[p.place]}</p>
+        <div className="font-display leading-[1.05]" style={{ fontSize: u(tv ? (p.place === 1 ? 50 : 38) : 26) }}>
+          {p.names.map((n) => <div key={n}>{n}</div>)}
+        </div>
+        <p className="text-ice" style={{ fontSize: u(tv ? 18 : 14), marginTop: u(4) }}>{p.points} points{p.names.length > 1 ? ' each' : ''}</p>
       </div>
-      <p className={tv ? 'mt-[1.2vh] text-[3vh] text-ice' : 'mt-1 text-[15px] text-ice'}>{p.points} points{p.names.length > 1 ? ' each' : ''}</p>
     </motion.div>
   )
 }

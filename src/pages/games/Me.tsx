@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { AnimatePresence, motion } from 'motion/react'
 import { supabase } from '../../lib/supabase'
 import { claim, loadMe, loadRoster, saveToken, savedToken, watchGames, type MyState, type RosterEntry } from '../../lib/games/api'
 import { ordinal } from '../../lib/games/logic'
 import { Snow } from '../../components/Snow'
-import { HIDDEN_MESSAGE, RevealStage, TeamChip, roundLabel, useRevealTimer, useServerOffset } from '../../components/games/ui'
+import { StringLights } from '../../components/StringLights'
+import { HIDDEN_MESSAGE, RevealStage, useRevealTimer, useServerOffset } from '../../components/games/ui'
+import { Bauble, CountUp, GiftTag, RoundGarland, SealedGift, initials, placeTone, pxUnit, teamSwatch } from '../../components/games/decor'
 
 /**
  * Player page.
@@ -14,24 +17,26 @@ import { HIDDEN_MESSAGE, RevealStage, TeamChip, roundLabel, useRevealTimer, useS
 export default function Me() {
   const { token } = useParams()
   const navigate = useNavigate()
+  const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get('preview') : null
 
   useEffect(() => {
     document.title = 'My score · Briz Christmas'
-    if (!token) {
+    if (!token && !preview) {
       const t = savedToken()
       if (t) navigate(`/me/${t}`, { replace: true })
     }
-  }, [token, navigate])
+  }, [token, navigate, preview])
 
   return (
-    <div className="hero-sky relative min-h-screen overflow-x-hidden text-white">
+    <div className="night relative min-h-screen overflow-x-hidden">
+      <StringLights />
       <Snow />
-      <div className="relative z-[2] mx-auto max-w-[480px] px-4 pb-10 pt-5">
-        <p className="text-[14px] text-ice">Briz Christmas Games</p>
-        {!supabase ? (
+      <div className="relative z-[2] mx-auto max-w-[480px] px-5 pb-12 pt-[92px]">
+        <p className="eyebrow">Briz Christmas · Games night</p>
+        {!supabase && !preview ? (
           <p className="mt-6">Scores aren’t connected yet.</p>
-        ) : token ? (
-          <PlayerView token={token} />
+        ) : token || preview ? (
+          <PlayerView token={token ?? 'preview'} preview={preview} />
         ) : (
           <PickName />
         )}
@@ -55,7 +60,7 @@ function PickName() {
   }, [])
   useEffect(() => {
     refresh()
-    return watchGames(supabase!, refresh)
+    return watchGames(supabase!, () => refresh())
   }, [refresh])
 
   const shown = useMemo(() => {
@@ -85,57 +90,67 @@ function PickName() {
   }
 
   return (
-    <main className="mt-3">
-      <h1 className="text-[38px] leading-tight">Who are you?</h1>
-      <p className="mt-1 text-ice">Pick your name once. This phone will remember you.</p>
+    <main>
+      <h1 className="font-display mt-1 text-[46px] italic leading-[0.95]">Who are <span className="foil">you?</span></h1>
+      <p className="mt-2 text-ice">Find your name and tap it. This phone will remember you all night.</p>
 
-      {chosen ? (
-        <div className="card mt-5 p-5 text-ink">
-          <p className="text-[20px]">You’re <strong className="font-medium">{chosen.name}</strong>?</p>
-          <p className="mt-1 text-[15px] text-muted">Your score and your secret mission will open on this phone. Only pick your own name.</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary" onClick={confirm} disabled={busy}>{busy ? 'One moment…' : 'Yes, that’s me'}</button>
-            <button type="button" className="btn btn-ghost" onClick={() => setChosen(null)}>Back</button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <label htmlFor="me-search" className="sr-only">Search your name</label>
-          <input id="me-search" className="field mt-5 !bg-white !text-ink" placeholder="Search your name" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
-          {error && <p role="alert" className="mt-3 rounded-xl bg-white/15 px-3 py-2 text-[15px]">{error}</p>}
-          {!roster && !error && <p className="mt-4 text-ice">Loading names…</p>}
-          {roster && roster.length === 0 && <p className="mt-4 text-ice">No players yet. Check back once the games start.</p>}
-          <ul className="mt-3 grid gap-2">
-            {shown.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  disabled={r.claimed}
-                  onClick={() => { setError(''); setChosen(r) }}
-                  className="flex min-h-[48px] w-full items-center justify-between rounded-xl bg-white/12 px-4 text-left text-[17px] transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span>{r.name}</span>
-                  {r.claimed && <span className="text-[13px] text-ice">taken</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <AnimatePresence mode="wait">
+        {chosen ? (
+          <motion.div key="confirm" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+            className="paper mt-6 rounded-[20px] p-6 text-center">
+            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#1747b8] font-display text-[28px] text-white">{initials(chosen.name)}</span>
+            <p className="font-display mt-3 text-[30px] italic leading-tight">You’re {chosen.name}?</p>
+            <p className="mt-1 text-[15px] text-[#5b6580]">Your score and your secret mission open on this phone. Only pick your own name!</p>
+            <div className="mt-5 grid gap-2">
+              <button type="button" className="btn btn-primary !min-h-[52px]" onClick={confirm} disabled={busy}>{busy ? 'One moment…' : 'Yes, that’s me'}</button>
+              <button type="button" className="btn !min-h-[48px] text-[#1747b8]" onClick={() => setChosen(null)}>Not me, go back</button>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div className="relative mt-6">
+              <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#5b6580]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+              <label htmlFor="me-search" className="sr-only">Search your name</label>
+              <input id="me-search" className="field !rounded-full !border-0 !bg-[#fbf6ea] !pl-11 !text-[#1b2440]" placeholder="Search your name" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+            </div>
+            {error && <p role="alert" className="mt-3 rounded-xl border border-berry/40 bg-berry/15 px-4 py-2.5 text-[15px]">{error}</p>}
+            {!roster && !error && <p className="mt-5 text-ice">Fetching the guest list…</p>}
+            {roster && roster.length === 0 && <p className="mt-5 text-ice">No players yet. Check back once the games begin.</p>}
+            <ul className="mt-4 grid grid-cols-2 gap-2.5">
+              {shown.map((r, i) => (
+                <li key={r.id}>
+                  <button type="button" disabled={r.claimed} onClick={() => { setError(''); setChosen(r) }}
+                    className="flex min-h-[56px] w-full items-center gap-2.5 rounded-2xl border border-white/12 bg-white/[.06] px-3 text-left text-[15.5px] leading-tight transition hover:bg-white/[.12] active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-40">
+                    <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-[12.5px] font-medium"
+                      style={{ background: teamSwatch(i).bg, color: teamSwatch(i).fg }}>{initials(r.name)}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate">{r.name}</span>
+                      {r.claimed && <span className="block text-[11.5px] tracking-wide text-ice">taken</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   )
 }
 
 /* ── Personal page ───────────────────────────────────────────────────────── */
 
-function PlayerView({ token }: { token: string }) {
+function PlayerView({ token, preview }: { token: string; preview: string | null }) {
   const navigate = useNavigate()
   const [me, setMe] = useState<MyState | null | undefined>(undefined) // undefined = loading, null = unknown link
   const [failed, setFailed] = useState(false)
+  const version = useRef(-1)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (v?: number) => {
+    if (v != null && v <= version.current) return
     try {
       const m = await loadMe(supabase!, token)
+      if (m) version.current = m.public.version
       setMe(m)
       setFailed(false)
       if (m) saveToken(token)
@@ -145,26 +160,28 @@ function PlayerView({ token }: { token: string }) {
   }, [token])
 
   useEffect(() => {
+    if (import.meta.env.DEV && preview) {
+      import('../../lib/games/preview').then((m) => setMe(m.previewMe(preview)))
+      return
+    }
     refresh()
     return watchGames(supabase!, refresh)
-  }, [refresh])
+  }, [refresh, preview])
 
   const pub = me?.public ?? null
   const offset = useServerOffset(pub)
-  useRevealTimer(pub, offset, refresh)
+  const forceRefresh = useCallback(() => refresh(), [refresh])
+  useRevealTimer(preview ? null : pub, offset, forceRefresh)
 
-  if (me === undefined) return <p className="mt-6 text-ice">{failed ? 'Can’t reach the scores. Retrying…' : 'Loading…'}</p>
+  if (me === undefined) return <p className="mt-6 text-ice">{failed ? 'Can’t reach the scores. Retrying…' : 'Finding your page…'}</p>
 
   if (me === null) {
     return (
-      <main className="card mt-6 p-6 text-ink" role="alert">
-        <h1 className="text-[30px]">Link not recognised</h1>
-        <p className="mt-2 text-muted">This score link doesn’t match any player. It may have been reset by an organiser.</p>
-        <button
-          type="button"
-          className="btn btn-primary mt-4"
-          onClick={() => { if (savedToken() === token) saveToken(null); navigate('/me', { replace: true }) }}
-        >
+      <main className="paper mt-6 rounded-[20px] p-6" role="alert">
+        <h1 className="font-display text-[34px] italic leading-tight">Link not recognised</h1>
+        <p className="mt-2 text-[#5b6580]">This score link doesn’t match any player. It may have been reset by an organiser.</p>
+        <button type="button" className="btn btn-primary mt-5"
+          onClick={() => { if (savedToken() === token) saveToken(null); navigate('/me', { replace: true }) }}>
           Pick your name
         </button>
       </main>
@@ -172,101 +189,143 @@ function PlayerView({ token }: { token: string }) {
   }
 
   const s = me.score
-  const reveal = pub!.reveal
+  const p = pub!
+  const reveal = p.reveal
   const revealing = reveal && reveal.stage < 4
+  const done = p.rounds_total - p.rounds_left
+  const live = p.current?.status === 'live' && !!p.current.scored
+  const first = me.player.name.split(' ')[0]
 
   return (
-    <main className="mt-2">
-      <h1 className="text-[38px] leading-tight">Hi {me.player.name.split(' ')[0]}!</h1>
-      {roundLabel(pub!) && <p className="mt-1 text-ice">{roundLabel(pub!)}</p>}
+    <main>
+      <h1 className="font-display mt-1 text-[46px] italic leading-[0.95]">Hi, <span className="foil">{first}</span></h1>
+      {p.current && (
+        <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[.06] px-3.5 py-1 text-[14px]">
+          {p.current.status === 'live' && <span className="pulse-glow inline-block h-2 w-2 rounded-full bg-berry" />}
+          {p.current.status === 'live' ? 'Now playing' : 'Up next'} · {p.current.name}
+        </p>
+      )}
+      {p.rounds_total > 0 && <div className="mt-5"><RoundGarland total={p.rounds_total} done={done} live={live} u={pxUnit} /></div>}
 
       {/* Score */}
-      <section className="mt-5 rounded-[22px] bg-white/12 p-5" aria-live="polite">
+      <section className="mt-2 rounded-[24px] border border-white/10 bg-white/[.05] px-5 py-6" aria-live="polite">
         {revealing ? (
-          <div className="py-2"><RevealStage reveal={reveal} size="phone" /></div>
+          <RevealStage reveal={reveal} size="phone" />
         ) : reveal?.stage === 4 && s ? (
-          <div className="text-center">
-            <p className="text-ice">Final result</p>
-            <p className="mt-1 text-[44px] leading-none" style={{ fontFamily: 'var(--font-display)' }}>
-              You finished {s.tied ? 'tied ' : ''}{ordinal(s.rank)}
-            </p>
-            <p className="mt-2 text-ice">{s.points} points · {s.of} players</p>
+          <div className="flex flex-col items-center text-center">
+            <Bauble tone={s.rank <= 3 ? placeTone(s.rank) : 'blue'} width="110px" drop={0.4}>
+              <span className="font-display text-[44px] leading-none" style={{ color: s.rank <= 3 ? '#3a2a00' : '#fff' }}>{s.rank}</span>
+            </Bauble>
+            <p className="eyebrow mt-3">Final result</p>
+            <p className="font-display text-[38px] italic leading-tight">You finished {s.tied ? 'tied ' : ''}<span className="foil">{ordinal(s.rank)}</span></p>
+            <p className="mt-1 text-ice">{s.points} points · {s.of} players. What a night!</p>
           </div>
         ) : s ? (
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <p className="text-[64px] font-medium leading-none tabular-nums">{s.points}</p>
-              <p className="mt-1 text-ice">points</p>
-            </div>
-            <div className="text-right">
-              <p className="text-[28px] leading-tight" style={{ fontFamily: 'var(--font-display)' }}>
-                {s.tied ? 'Tied ' : ''}{ordinal(s.rank)} <span className="text-[18px] text-ice">of {s.of}</span>
-              </p>
-              <p className="text-[15px] text-ice">{gapText(s)}</p>
+          <div className="flex items-center gap-5">
+            <Bauble tone={s.rank <= 3 ? placeTone(s.rank) : 'blue'} width="96px" drop={0.35}>
+              <span className="font-display leading-none" style={{ fontSize: s.rank > 9 ? 32 : 40, color: s.rank <= 3 ? '#3a2a00' : '#fff' }}>{s.rank}</span>
+            </Bauble>
+            <div className="min-w-0">
+              <p className="eyebrow">{s.tied ? 'Tied ' : ''}{ordinal(s.rank)} of {s.of}</p>
+              <p className="font-display text-[64px] leading-[0.9] tabular-nums"><CountUp value={s.points} /><span className="ml-1.5 text-[22px] italic text-ice">pts</span></p>
+              <p className="mt-1.5 text-[15px] text-ice">{gapText(s)}</p>
             </div>
           </div>
         ) : me.player.left_early ? (
-          <p>Thanks for playing! Your points are safe for the final reveal.</p>
+          <p className="font-display text-[26px] italic leading-snug">Thanks for playing! Your points are safe for the final reveal.</p>
         ) : (
-          <p className="text-[22px] leading-snug" style={{ fontFamily: 'var(--font-display)' }}>{HIDDEN_MESSAGE}</p>
+          <div className="flex flex-col items-center text-center">
+            <SealedGift width="128px" />
+            <p className="eyebrow mt-3">Sealed until the reveal</p>
+            <p className="font-display mt-1 text-[25px] italic leading-snug">{HIDDEN_MESSAGE}</p>
+          </div>
         )}
       </section>
 
       {/* Team */}
       {me.team && !revealing && (
-        <section className="mt-4 rounded-[22px] bg-white/12 p-5">
-          <div className="flex items-center gap-3">
-            <p className="text-ice">Your team</p>
-            <TeamChip index={me.team.index} label={me.team.label} className="min-h-[30px] text-[16px]" />
-          </div>
-          <p className="mt-2 text-[17px] leading-snug">{me.team.mates.length ? `With ${listJoin(me.team.mates)}` : 'Just you!'}</p>
+        <section className="mt-6">
+          <h2 className="font-display mb-2.5 text-[26px] italic">{p.current?.status === 'live' ? 'Your team now' : 'Your next team'}</h2>
+          <GiftTag index={me.team.index} label={me.team.label} members={[first, ...me.team.mates]} highlight={first} u={(n) => pxUnit(n * 1.1)} />
         </section>
       )}
 
       {/* Secret mission */}
-      {me.task.text && (
-        <section className="card mt-4 p-5 text-ink">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[24px]">Secret mission</h2>
-            <span className={`rounded-full px-3 py-0.5 text-[13px] font-medium ${me.task.filmed ? 'bg-gold text-[#3a2a00]' : me.task.done ? 'bg-pine text-white' : 'bg-bg text-muted'}`}>
-              {me.task.filmed ? 'Filmed!' : me.task.done ? 'Completed' : 'Not yet'}
-            </span>
-          </div>
-          <p className="mt-2 text-[17px] leading-snug">{me.task.text}</p>
-          <p className="mt-2 text-[14px] text-muted">Keep it secret. Tell an organiser when it’s done.</p>
-        </section>
-      )}
+      {me.task.text && <Mission task={me.task} />}
 
       {/* Top five */}
-      {!revealing && (pub!.board || pub!.top5) && (
-        <section className="mt-4 rounded-[22px] bg-white/12 p-5">
-          <h2 className="text-[22px]">{pub!.board ? (reveal ? 'Final top five' : 'Top five') : 'Half-time top five'}</h2>
-          <ol className="mt-2 space-y-1">
-            {pub!.board
-              ? pub!.board.slice(0, 5).map((r) => (
-                  <li key={r.name} className="flex justify-between gap-3 text-[17px]">
-                    <span className="truncate"><span className="inline-block w-8 text-ice tabular-nums">{r.rank}{r.tied ? '=' : ''}</span>{r.name}</span>
+      {!revealing && (p.board?.some((r) => r.points > 0) || p.top5) && (
+        <section className="mt-6">
+          <h2 className="font-display mb-2 text-[26px] italic">{p.board ? (reveal ? 'Final top five' : 'Top five') : 'Half-time top five'}</h2>
+          <ol className="rounded-[20px] border border-white/10 bg-white/[.05] px-4 py-2">
+            {p.board
+              ? p.board.slice(0, 5).map((r) => (
+                  <li key={r.name} className="flex min-h-[44px] items-baseline gap-2.5 text-[16.5px]">
+                    <span className="font-display w-6 flex-none text-right text-[19px]" style={{ color: r.rank === 1 ? '#efbd45' : r.rank === 2 ? '#d5deef' : r.rank === 3 ? '#d8894a' : 'var(--ice)' }}>{r.rank}</span>
+                    <span className={`truncate ${r.name === me.player.name ? 'font-medium' : ''}`}>{r.name}</span>
+                    <span className="leader" aria-hidden="true" />
                     <span className="tabular-nums">{r.points}</span>
                   </li>
                 ))
-              : pub!.top5!.map((n) => <li key={n} className="text-[17px]">{n}</li>)}
+              : p.top5!.map((n) => (
+                  <li key={n} className="flex min-h-[44px] items-center gap-2.5 text-[16.5px]"><span className="text-gold">✦</span>{n}</li>
+                ))}
           </ol>
+          {!p.board && <p className="mt-1.5 text-[13.5px] text-ice">In no particular order of points.</p>}
         </section>
       )}
 
-      <p className="mt-6 text-center text-[13px] text-ice/80">
-        Not you? <Link to="/me" onClick={() => saveToken(null)} className="underline">Pick another name</Link>
+      <p className="mt-10 text-center text-[13.5px] text-ice/80">
+        <Link to="/games" className="underline underline-offset-4">See the full leaderboard</Link>
+        <span className="mx-2 opacity-50">·</span>
+        <Link to="/me" onClick={() => saveToken(null)} className="underline underline-offset-4">Not {first}?</Link>
       </p>
     </main>
   )
 }
 
+/** The secret mission arrives sealed, so nobody reads it over your shoulder. Tap to open. */
+function Mission({ task }: { task: MyState['task'] }) {
+  const [open, setOpen] = useState(false)
+  const stamp = task.filmed ? { text: 'Filmed!', color: '#b9851c' } : task.done ? { text: 'Completed', color: '#1f8a5b' } : null
+  return (
+    <section className="mt-6">
+      <h2 className="font-display mb-2.5 text-[26px] italic">Secret mission</h2>
+      <AnimatePresence mode="wait" initial={false}>
+        {!open ? (
+          <motion.button key="sealed" type="button" onClick={() => setOpen(true)} exit={{ opacity: 0, scale: 0.96 }}
+            className="paper relative block w-full overflow-hidden rounded-[18px] text-left" style={{ aspectRatio: '16 / 9' }}
+            aria-label="Open your secret mission">
+            <svg viewBox="0 0 320 180" className="absolute inset-0 h-full w-full" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0 0 L160 104 L320 0" fill="#f1e8d2" stroke="#e2d5b5" strokeWidth="1.5" />
+              <path d="M0 180 L132 88 M320 180 L188 88" stroke="#e8dcc0" strokeWidth="1.5" fill="none" />
+            </svg>
+            <span className="absolute left-1/2 top-[57.8%] flex h-[58px] w-[58px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-display text-[26px] italic text-[#ffd6db]"
+              style={{ background: 'radial-gradient(circle at 35% 30%, #e85a6a, #a8202f 70%)', boxShadow: '0 3px 8px rgba(120,20,30,.45), inset 0 0 0 4px rgba(255,255,255,.08)' }}>B</span>
+            <span className="absolute inset-x-0 bottom-3 text-center text-[12px] uppercase tracking-[.22em] text-[#8a6a1c]">Tap to open · for your eyes only</span>
+            {stamp && <span className="stamp absolute right-4 top-4" style={{ color: stamp.color }}>{stamp.text}</span>}
+          </motion.button>
+        ) : (
+          <motion.div key="open" initial={{ opacity: 0, y: 10, rotateX: -12 }} animate={{ opacity: 1, y: 0, rotateX: 0 }}
+            className="paper relative rounded-[18px] px-5 pb-5 pt-6">
+            <p className="text-[12px] uppercase tracking-[.22em] text-[#8a6a1c]">Mission no. {task.no}</p>
+            <p className="font-display mt-2 text-[25px] leading-snug">{task.text}</p>
+            <div className="mt-4 flex items-end justify-between gap-3">
+              <p className="text-[14px] text-[#5b6580]">Keep it quiet. Show an organiser when it’s done; a teammate filming it earns extra.</p>
+              <span className="stamp flex-none" style={{ color: stamp?.color ?? '#8a93a8' }}>{stamp?.text ?? 'Not yet'}</span>
+            </div>
+            <button type="button" onClick={() => setOpen(false)} className="mt-3 min-h-[44px] text-[14px] text-[#1747b8] underline underline-offset-4">Seal it again</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  )
+}
+
 function gapText(s: NonNullable<MyState['score']>): string {
-  if (s.rank === 1) return s.tied ? 'Sharing the lead!' : 'You’re in the lead!'
+  if (s.rank === 1) return s.tied ? 'Sharing the lead. Hold on to it!' : 'You’re in the lead!'
   if (s.above_rank == null || s.above_points == null) return ''
   const gap = s.above_points - s.points
   if (gap <= 0) return `Level on points with ${ordinal(s.above_rank)}`
   return `${gap} point${gap === 1 ? '' : 's'} behind ${ordinal(s.above_rank)}`
 }
-
-const listJoin = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)

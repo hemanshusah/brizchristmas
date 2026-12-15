@@ -95,7 +95,7 @@ export function adminApi(sb: SupabaseClient) {
   }
   return {
     updateSettings: (patch: Partial<GameSettings>) => run(sb.from('game_settings').update(patch).eq('id', 1)),
-    addPlayer: (name: string, present: boolean) => run(sb.from('players').insert({ name: name.trim(), present })),
+    addPlayer: (name: string, present: boolean, task_no: number | null = null) => run(sb.from('players').insert({ name: name.trim(), present, task_no })),
     updatePlayer: (id: string, patch: Partial<Player>) => run(sb.from('players').update(patch).eq('id', id)),
     deletePlayer: (id: string) => run(sb.from('players').delete().eq('id', id)),
     updateGame: (id: number, patch: Partial<Game>) => run(sb.from('games').update(patch).eq('id', id)),
@@ -121,31 +121,38 @@ export type AdminApi = ReturnType<typeof adminApi>
  * when the tab becomes visible again, when the network comes back, and every 20 s as a safety net.
  * `status(false)` while the realtime connection is down.
  */
-export function watchGames(sb: SupabaseClient, refresh: () => void, status?: (live: boolean) => void): () => void {
+export function watchGames(sb: SupabaseClient, refresh: (version?: number) => void, status?: (live: boolean) => void): () => void {
   let timer: number | undefined
-  const soon = () => {
+  let seen: number | undefined
+  // A save can bump the version several times; wait a moment and refresh once.
+  const soon = (version?: number) => {
+    if (version != null) seen = Math.max(seen ?? version, version)
     window.clearTimeout(timer)
-    timer = window.setTimeout(refresh, 120)
+    timer = window.setTimeout(() => { const v = seen; seen = undefined; refresh(v) }, 80)
   }
+  let first = true
   const channel = sb
     .channel(`games-${Math.random().toString(36).slice(2)}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'game_settings' }, soon)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'game_settings' }, (p) => soon((p.new as { version?: number })?.version))
     .subscribe((s) => {
-      if (s === 'SUBSCRIBED') { status?.(true); soon() }
+      if (s === 'SUBSCRIBED') {
+        status?.(true)
+        // the page has just loaded its data; only re-check after a reconnect
+        if (!first) soon()
+        first = false
+      }
       else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') status?.(false)
     })
   const onVisible = () => { if (document.visibilityState === 'visible') soon() }
   const onOnline = () => soon()
   document.addEventListener('visibilitychange', onVisible)
   window.addEventListener('online', onOnline)
-  window.addEventListener('focus', onOnline)
   const poll = window.setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 20000)
   return () => {
     window.clearTimeout(timer)
     window.clearInterval(poll)
     document.removeEventListener('visibilitychange', onVisible)
     window.removeEventListener('online', onOnline)
-    window.removeEventListener('focus', onOnline)
     sb.removeChannel(channel)
   }
 }

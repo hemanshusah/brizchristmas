@@ -59,7 +59,7 @@ function Swatch({ index, label, big }: { index: number; label: string; big?: boo
 /* ── Time bar ────────────────────────────────────────────────────────────── */
 
 function TimeBarCard() {
-  const { data, api, act, busy } = useConsole()
+  const { data, busy, setGame } = useConsole()
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const t = window.setInterval(() => setNow(new Date()), 30_000)
@@ -83,7 +83,7 @@ function TimeBarCard() {
         <div className="mt-3 rounded-xl bg-berry/10 p-3">
           <p className="text-[15px]">Suggested: skip <strong className="font-medium">{t.suggest.map((g) => g.name).join(', then ')}</strong></p>
           <button type="button" className="btn btn-primary btn-sm mt-2" disabled={busy}
-            onClick={() => act(() => api.updateGame(t.suggest[0].id, { status: 'skipped' }), `${t.suggest[0].name} skipped`)}>
+            onClick={() => setGame(t.suggest[0].id, { status: 'skipped' }, `${t.suggest[0].name} skipped`)}>
             Skip {t.suggest[0].name}
           </button>
         </div>
@@ -96,7 +96,7 @@ function TimeBarCard() {
 /* ── Current game ────────────────────────────────────────────────────────── */
 
 function CurrentGame({ game }: { game: Game }) {
-  const { data, api, act, busy } = useConsole()
+  const { data, api, act, busy, setGame } = useConsole()
   const teams = useTeamsOf(game.id)
   const [changing, setChanging] = useState(false)
   const anyEarlierTeams = data.games.some((g) => g.sort_order < game.sort_order && data.teams.some((t) => t.game_id === g.id))
@@ -123,7 +123,7 @@ function CurrentGame({ game }: { game: Game }) {
           {changing && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setChanging(false)}>Keep current teams</button>}
           {game.scored && (
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
-              onClick={() => confirm(`Skip ${game.name}?`) && act(() => api.updateGame(game.id, { status: 'skipped' }), `${game.name} skipped`)}>
+              onClick={() => confirm(`Skip ${game.name}?`) && setGame(game.id, { status: 'skipped' }, `${game.name} skipped`)}>
               Skip this game
             </button>
           )}
@@ -139,14 +139,14 @@ function CurrentGame({ game }: { game: Game }) {
         <TeamList teams={teams} />
         <div className="mt-4 grid gap-2">
           <button type="button" className="btn btn-primary w-full !min-h-[56px] text-[17px]" disabled={busy}
-            onClick={() => act(() => api.updateGame(game.id, { status: 'live', started_at: new Date().toISOString() }), `${game.name} started`)}>
+            onClick={() => setGame(game.id, { status: 'live', started_at: new Date().toISOString() }, `${game.name} started`)}>
             Start {game.name}
           </button>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setChanging(true)}>Change teams</button>
             {game.scored && (
               <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
-                onClick={() => confirm(`Skip ${game.name}?`) && act(() => api.updateGame(game.id, { status: 'skipped' }), `${game.name} skipped`)}>
+                onClick={() => confirm(`Skip ${game.name}?`) && setGame(game.id, { status: 'skipped' }, `${game.name} skipped`)}>
                 Skip this game
               </button>
             )}

@@ -3,7 +3,7 @@ import { Section, Seg, useConsole } from '../Console'
 import { roundsLeft, scoresVisible, type Visibility } from '../../../lib/games/logic'
 
 export default function ScoresTab() {
-  const { data, api, act, busy, board } = useConsole()
+  const { data, busy, board, setSettings } = useConsole()
   const s = data.settings
   const visible = scoresVisible(s, data.games)
   const left = roundsLeft(data.games)
@@ -26,15 +26,15 @@ export default function ScoresTab() {
       <Section title="Players and TV">
         <p className="mb-1.5 text-[14px] text-muted">Scores</p>
         <Seg<Visibility> label="Score visibility" value={s.scores_visibility}
-          onChange={(v) => act(() => api.updateSettings({ scores_visibility: v }), v === 'auto' ? 'Scores on auto' : v === 'shown' ? 'Scores shown' : 'Scores hidden')}
+          onChange={(v) => setSettings({ scores_visibility: v }, v === 'auto' ? 'Scores on auto' : v === 'shown' ? 'Scores shown' : 'Scores hidden')}
           options={[{ v: 'shown', label: 'Show' }, { v: 'hidden', label: 'Hide' }, { v: 'auto', label: 'Auto' }]} />
         <p className="mb-1.5 mt-4 text-[14px] text-muted">TV mode</p>
         <Seg label="TV mode" value={s.display_mode}
-          onChange={(v) => act(() => api.updateSettings({ display_mode: v }), v === 'halftime' ? 'Half-time: top five names only' : 'Full leaderboard')}
+          onChange={(v) => setSettings({ display_mode: v }, v === 'halftime' ? 'Half-time: top five names only' : 'Full leaderboard')}
           options={[{ v: 'leaderboard', label: 'Leaderboard' }, { v: 'halftime', label: 'Half-time top 5' }]} />
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
-            onClick={() => act(() => api.updateSettings({ teams_shown_at: new Date().toISOString() }), 'Teams on the TV for a minute')}>
+            onClick={() => setSettings({ teams_shown_at: new Date().toISOString() }, 'Teams on the TV for a minute')}>
             Show teams on TV
           </button>
           <Link to="/games" target="_blank" className="btn btn-ghost btn-sm">Open public view ↗</Link>
@@ -48,12 +48,12 @@ export default function ScoresTab() {
         <div className="mt-3 flex flex-wrap gap-2">
           {!revealing ? (
             <button type="button" className="btn btn-primary" disabled={busy}
-              onClick={() => confirm('Start the reveal on the TV and every phone now?') && act(() => api.updateSettings({ reveal_started_at: new Date().toISOString() }), 'Reveal started')}>
+              onClick={() => confirm('Start the reveal on the TV and every phone now?') && setSettings({ reveal_started_at: new Date().toISOString() }, 'Reveal started')}>
               Start reveal
             </button>
           ) : (
             <button type="button" className="btn btn-ghost" disabled={busy}
-              onClick={() => act(() => api.updateSettings({ reveal_started_at: null }), 'Reveal reset')}>
+              onClick={() => setSettings({ reveal_started_at: null }, 'Reveal reset')}>
               Reset reveal
             </button>
           )}

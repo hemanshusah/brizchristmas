@@ -100,7 +100,7 @@ export const STATUS_STYLE: Record<Game['status'], string> = {
 }
 
 function GamesList() {
-  const { data, api, act, busy } = useConsole()
+  const { data, api, act, busy, setGame } = useConsole()
   const games = data.games
   const [editing, setEditing] = useState<number | 'new' | null>(null)
 
@@ -135,9 +135,9 @@ function GamesList() {
                 <div className="flex flex-col gap-1">
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(g.id)}>Edit</button>
                   {g.status === 'skipped' ? (
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => api.updateGame(g.id, { status: 'upcoming' }), `${g.name} is back on`)}>Un-skip</button>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setGame(g.id, { status: 'upcoming' }, `${g.name} is back on`)}>Un-skip</button>
                   ) : g.status === 'upcoming' ? (
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => api.updateGame(g.id, { status: 'skipped' }), `${g.name} skipped`)}>Skip</button>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setGame(g.id, { status: 'skipped' }, `${g.name} skipped`)}>Skip</button>
                   ) : null}
                 </div>
               </div>

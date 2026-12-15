@@ -3,7 +3,7 @@ import { Section, Toggle, useConsole } from '../Console'
 import { suggestTeamCount, type Player } from '../../../lib/games/logic'
 
 export default function CheckinTab() {
-  const { data, api, act, busy } = useConsole()
+  const { data, api, act, busy, setPlayer, setSettings } = useConsole()
   const [q, setQ] = useState('')
   const [walkIn, setWalkIn] = useState('')
   const [open, setOpen] = useState<string | null>(null)
@@ -22,10 +22,13 @@ export default function CheckinTab() {
     e.preventDefault()
     const name = walkIn.trim()
     if (!name) return
-    const ok = await act(async () => {
-      await api.addPlayer(name, true)
-      await api.assignTasks()
-    }, `${name} added and checked in`)
+    // pick the least-used task here, so adding a walk-in is a single save
+    const used = new Map<number, number>()
+    for (const p of data.players) if (p.task_no != null) used.set(p.task_no, (used.get(p.task_no) ?? 0) + 1)
+    const least = Math.min(...data.tasks.map((t) => used.get(t.task_no) ?? 0))
+    const free = data.tasks.filter((t) => (used.get(t.task_no) ?? 0) === least)
+    const task = free.length ? free[Math.floor(Math.random() * free.length)].task_no : null
+    const ok = await act(() => api.addPlayer(name, true, task), `${name} added and checked in`)
     if (ok) setWalkIn('')
   }
 
@@ -42,7 +45,7 @@ export default function CheckinTab() {
             <p className="text-[13.5px] text-pine-ink">Set to {suggested} ✓</p>
           ) : (
             <button type="button" className="btn btn-primary btn-sm mt-1" disabled={busy}
-              onClick={() => act(() => api.updateSettings({ team_count: suggested }), `Teams set to ${suggested}`)}>
+              onClick={() => setSettings({ team_count: suggested }, `Teams set to ${suggested}`)}>
               Use {suggested} (now {data.settings.team_count})
             </button>
           )}
@@ -72,8 +75,8 @@ export default function CheckinTab() {
                 <Toggle
                   label={`${p.name} present`}
                   on={p.present && !p.left_early}
-                  disabled={busy || p.left_early}
-                  onChange={(v) => act(() => api.updatePlayer(p.id, { present: v }))}
+                  disabled={p.left_early}
+                  onChange={(v) => setPlayer(p.id, { present: v })}
                 />
               </div>
               {open === p.id && <PlayerEdit p={p} onClose={() => setOpen(null)} />}
@@ -86,7 +89,7 @@ export default function CheckinTab() {
 }
 
 function PlayerEdit({ p, onClose }: { p: Player; onClose: () => void }) {
-  const { api, act, busy } = useConsole()
+  const { api, act, busy, setPlayer } = useConsole()
   const [name, setName] = useState(p.name)
   const link = `${location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}/me/${p.access_token}`
   return (
@@ -95,15 +98,15 @@ function PlayerEdit({ p, onClose }: { p: Player; onClose: () => void }) {
         <label htmlFor={`name-${p.id}`} className="sr-only">Name</label>
         <input id={`name-${p.id}`} className="field !bg-card" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         <button type="button" className="btn btn-primary btn-sm flex-none" disabled={busy || !name.trim() || name.trim() === p.name}
-          onClick={() => act(() => api.updatePlayer(p.id, { name: name.trim() }), 'Name saved')}>Save</button>
+          onClick={() => setPlayer(p.id, { name: name.trim() }, 'Name saved')}>Save</button>
       </div>
       <div className="flex flex-wrap gap-2">
         {p.left_early ? (
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
-            onClick={() => act(() => api.updatePlayer(p.id, { left_early: false, present: true }), `${p.name} is back`)}>Back again</button>
+            onClick={() => setPlayer(p.id, { left_early: false, present: true }, `${p.name} is back`)}>Back again</button>
         ) : (
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
-            onClick={() => act(() => api.updatePlayer(p.id, { left_early: true, present: false }), `${p.name} left early (points kept)`)}>Left early</button>
+            onClick={() => setPlayer(p.id, { left_early: true, present: false }, `${p.name} left early (points kept)`)}>Left early</button>
         )}
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigator.clipboard?.writeText(link).then(() => alert('Personal link copied.'), () => prompt('Personal link', link))}>
           Copy personal link

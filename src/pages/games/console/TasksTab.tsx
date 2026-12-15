@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Section, Seg, Toggle, useConsole } from '../Console'
 
 export default function TasksTab() {
-  const { data, api, act, busy } = useConsole()
+  const { data, setPlayer } = useConsole()
   const [filter, setFilter] = useState<'open' | 'all'>('open')
   const [editingTexts, setEditingTexts] = useState(false)
   const taskText = new Map(data.tasks.map((t) => [t.task_no, t.text]))
@@ -32,8 +32,8 @@ export default function TasksTab() {
                 </div>
                 <label className="flex-none">
                   <span className="sr-only">Task for {p.name}</span>
-                  <select className="field !min-h-[44px] !w-[76px] !px-2" value={p.task_no ?? ''} disabled={busy}
-                    onChange={(e) => act(() => api.updatePlayer(p.id, { task_no: e.target.value ? Number(e.target.value) : null }), `Task changed for ${p.name}`)}>
+                  <select className="field !min-h-[44px] !w-[76px] !px-2" value={p.task_no ?? ''}
+                    onChange={(e) => setPlayer(p.id, { task_no: e.target.value ? Number(e.target.value) : null }, `Task changed for ${p.name}`)}>
                     <option value="">—</option>
                     {data.tasks.map((t) => <option key={t.task_no} value={t.task_no}>#{t.task_no}</option>)}
                   </select>
@@ -41,13 +41,13 @@ export default function TasksTab() {
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
                 <span className="inline-flex items-center gap-2">
-                  <Toggle label={`${p.name} completed`} on={p.task_done} disabled={busy || !p.task_no}
-                    onChange={(v) => act(() => api.updatePlayer(p.id, v ? { task_done: true } : { task_done: false, task_filmed: false }))} />
+                  <Toggle label={`${p.name} completed`} on={p.task_done} disabled={!p.task_no}
+                    onChange={(v) => setPlayer(p.id, v ? { task_done: true } : { task_done: false, task_filmed: false })} />
                   Completed
                 </span>
                 <span className="inline-flex items-center gap-2">
-                  <Toggle label={`${p.name} filmed`} on={p.task_filmed} disabled={busy || !p.task_done}
-                    onChange={(v) => act(() => api.updatePlayer(p.id, { task_filmed: v }))} />
+                  <Toggle label={`${p.name} filmed`} on={p.task_filmed} disabled={!p.task_done}
+                    onChange={(v) => setPlayer(p.id, { task_filmed: v })} />
                   Filmed
                 </span>
               </div>
