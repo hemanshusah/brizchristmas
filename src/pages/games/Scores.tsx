@@ -5,8 +5,10 @@ import { loadPublic, watchGames, type BoardEntry, type PublicState } from '../..
 import { Snow } from '../../components/Snow'
 import { StringLights } from '../../components/StringLights'
 import { Confetti, HIDDEN_MESSAGE, RevealStage, useFreshTeams, useRevealTimer, useServerOffset } from '../../components/games/ui'
+import { PausedBanner, useIsPhone } from '../../components/games/decor'
 import { Bauble, CountUp, GiftTag, RoundGarland, SealedGift, placeTone, pxUnit, tvUnit, useGains, type Unit } from '../../components/games/decor'
 import { useMotionPref } from '../../lib/motionPref'
+import { gamesUrlShort } from '../../lib/site'
 
 /** Wide landscape screens get the TV layout; phones and portrait screens get a scrolling one. */
 function useWide() {
@@ -27,6 +29,7 @@ function useWide() {
  */
 export default function Scores() {
   const wide = useWide()
+  const phone = useIsPhone()
   const [state, setState] = useState<PublicState | null>(null)
   const [live, setLive] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -76,7 +79,7 @@ export default function Scores() {
   return (
     <div className={`night relative ${wide ? 'h-screen overflow-hidden' : 'min-h-screen overflow-x-hidden'}`}>
       <StringLights />
-      <Snow />
+      {!phone && <Snow />}
       <div className={`relative z-[2] ${wide ? 'flex h-full flex-col px-[3.5vw] pb-[3vh] pt-[11vh]' : 'mx-auto max-w-[560px] px-5 pb-12 pt-[92px]'}`}>
         {!(wide && state?.reveal && state.reveal.stage < 4) && <Masthead state={state} u={u} wide={wide} />}
         <div className={wide ? 'mt-[2.5vh] min-h-0 flex-1' : 'mt-6'}>{body}</div>
@@ -115,9 +118,27 @@ function Masthead({ state, u, wide }: { state: PublicState | null; u: Unit; wide
             Round {Math.min(done + (c?.status === 'live' && c.scored ? 1 : 0), state.rounds_total) || '–'} of {state.rounds_total}
           </p>
           <RoundGarland total={state.rounds_total} done={done} live={c?.status === 'live' && !!c.scored} u={u} />
+          {wide && <MeTicket u={u} />}
         </div>
       )}
+      {wide && !(state && state.rounds_total > 0) && <MeTicket u={u} />}
     </header>
+  )
+}
+
+/** On big screens: where players find their own score and mission (click on a laptop, type it from the TV). */
+function MeTicket({ u }: { u: Unit }) {
+  const href = `${import.meta.env.BASE_URL}me`
+  const shown = gamesUrlShort()
+  return (
+    <a href={href} className="paper ml-auto flex items-center justify-between no-underline transition-transform hover:-translate-y-0.5"
+      style={{ marginTop: u(12), padding: `${u(8)} ${u(16)}`, borderRadius: u(12), gap: u(16), maxWidth: u(460) }}>
+      <span className="min-w-0">
+        <span className="block uppercase text-[#8a6a1c]" style={{ fontSize: u(10.5), letterSpacing: '.2em' }}>Playing tonight? Your score &amp; secret mission</span>
+        <span className="block truncate font-display italic" style={{ fontSize: u(19) }}>{shown}</span>
+      </span>
+      <span aria-hidden="true" style={{ fontSize: u(20) }}>→</span>
+    </a>
   )
 }
 
@@ -136,6 +157,7 @@ function PhoneBody({ state, freshTeams, gains }: { state: PublicState; freshTeam
         scored ? (
           <>
             {state.reveal?.stage === 4 && <p className="eyebrow mb-1" style={{ fontSize: 12 }}>Final standings</p>}
+            {state.paused && <PausedBanner rounds={state.paused_rounds ?? 2} u={u} />}
             <Podium rows={state.board} u={u} gains={gains} />
             <RankList rows={belowPodium(state.board)} u={u} gains={gains} cols={1} />
           </>
@@ -183,7 +205,8 @@ function TvBody({ state, freshTeams, gains }: { state: PublicState; freshTeams: 
         {state.board && scored ? (
           <>
             {state.reveal?.stage === 4 && <p className="eyebrow" style={{ fontSize: u(14) }}>Final standings</p>}
-            <div className="my-auto"><Podium rows={state.board} u={u} gains={gains} /></div>
+            {state.paused && <PausedBanner rounds={state.paused_rounds ?? 2} u={(n) => u(n * 0.85)} />}
+            <div className="my-auto"><Podium rows={state.board} u={state.paused ? (n) => u(n * 0.7) : u} gains={gains} /></div>
           </>
         ) : state.board ? (
           <NotYet u={u} />
@@ -268,9 +291,9 @@ function RankList({ rows, u, gains, cols, fill }: { rows: BoardEntry[]; u: Unit;
         {rows.map((r) => (
           <motion.li layout="position" key={r.name} transition={{ type: 'spring', stiffness: 110, damping: 19 }}
             className="flex min-w-0 items-baseline self-center" style={{ fontSize: font, gap: '0.55em' }}>
-            <span className="font-display w-[1.9em] flex-none text-right tabular-nums text-ice" style={{ fontSize: '1.15em' }}>{r.rank}</span>
+            <span className="font-display w-[1.9em] flex-none text-right tabular-nums text-ice" style={{ fontSize: '1.15em' }}>{fill && r.tied ? '=' : ''}{r.rank}</span>
             <span className={`min-w-0 truncate ${r.left_early ? 'text-ice/70' : ''}`}>{r.name}</span>
-            {r.tied && <span className="flex-none rounded-full border border-gold/60 px-[0.5em] text-[0.55em] tracking-[0.18em] text-gold">TIED</span>}
+            {r.tied && !fill && <span className="flex-none rounded-full border border-gold/60 px-[0.5em] text-[0.55em] tracking-[0.18em] text-gold">TIED</span>}
             <span className="leader" aria-hidden="true" />
             {gains[r.name] && <span className="gain-pop flex-none text-[0.8em] font-medium text-gold">+{gains[r.name]}</span>}
             <span className="flex-none font-medium tabular-nums"><CountUp value={r.points} /></span>

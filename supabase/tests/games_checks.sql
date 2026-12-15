@@ -107,20 +107,32 @@ update public.games set status = 'upcoming' where sort_order = 5;
 select pg_temp.ok(public.games_scores_visible(), 'un-skipping shows them again');
 update public.games set status = 'skipped' where sort_order = 5;
 
--- ── 5. Hidden scores never leave the database for anon ──────────────────────────────────
+-- ── 5. Final rounds: the board pauses (auto), or hides completely (set by an organiser) ─────
+select pg_temp.as_anon();
+select pg_temp.ok((public.games_public() ->> 'visible')::boolean = false and (public.games_public() ->> 'paused')::boolean
+                  and (public.games_public() ->> 'paused_rounds')::int = 2
+                  and jsonb_array_length(public.games_public() -> 'board') = 23, 'two rounds left (auto): board paused, still shown');
+select pg_temp.as_org();
+update public.game_settings set scores_visibility = 'hidden';
 select pg_temp.as_anon();
 select pg_temp.ok((public.games_public() ->> 'visible')::boolean = false
+                  and not (public.games_public() ->> 'paused')::boolean
                   and public.games_public() -> 'board' = 'null'::jsonb
                   and public.games_public() -> 'top5' = 'null'::jsonb
-                  and public.games_public()::text !~ '"(points|rank)"', 'hidden: TV data has no points or ranks');
+                  and public.games_public()::text !~ '"(points|rank)"', 'hidden by an organiser: TV data has no points or ranks');
 select pg_temp.as_admin();
 create temp table t_tok as select access_token from public.players where name = 'Asha';
 grant select on t_tok to anon, authenticated;
 select pg_temp.as_anon();
 select pg_temp.ok(public.games_me((select access_token from t_tok)) -> 'score' = 'null'::jsonb
-                  and public.games_me((select access_token from t_tok))::text !~ '"(points|rank|above_points)"',
+                  and public.games_me((select access_token from t_tok))::text !~ '"(points|rank|above_points|rounds)"',
                   'hidden: player page has no points or ranks');
 select pg_temp.ok(public.games_me((select access_token from t_tok)) -> 'task' ->> 'text' is not null, 'player sees their own task text');
+select pg_temp.as_org();
+update public.game_settings set scores_visibility = 'auto';
+select pg_temp.as_anon();
+select pg_temp.ok((public.games_me((select access_token from t_tok)) -> 'score' ->> 'paused')::boolean
+                  and (public.games_me((select access_token from t_tok)) -> 'score' ->> 'points') is not null, 'paused: player sees their paused score');
 select pg_temp.ok(public.games_me('not-a-real-token-123456') is null and public.games_me(null) is null and public.games_me('short') is null,
                   'wrong or missing token → null');
 
@@ -135,6 +147,10 @@ select public.games_save_results(pg_temp.gid(6), '[null, null, null, 1, 2]');
 update public.players set task_done = true where name in ('P20', 'P21');
 update public.players set task_filmed = true where name = 'P21';
 select pg_temp.ok(pg_temp.pts('P21') = 0 + 1 + 3 + 1 + 2 + 2 + 4, 'P21: rounds 0+1+3+1+2, task 2 + filmed 4 = 13');
+select pg_temp.as_anon();
+select pg_temp.ok((select (b ->> 'points')::int from jsonb_array_elements(public.games_public() -> 'board') b where b ->> 'name' = 'P21') = 0 + 1 + 3 + 2 + 4,
+                  'paused board leaves out the final two rounds (P21 = rounds 0+1+3, tasks 6 = 10)');
+select pg_temp.as_org();
 do $$ begin
   update public.players set task_filmed = true, task_done = false where name = 'P22';
   raise exception 'FAIL filmed without completed was allowed';
@@ -196,6 +212,13 @@ update public.game_settings set reveal_started_at = now() - interval '25 seconds
 select pg_temp.as_anon();
 select pg_temp.ok(jsonb_array_length(public.games_public() -> 'board') = 23, 'reveal done: full table for everyone');
 select pg_temp.ok((public.games_me((select access_token from t_tok)) -> 'score' ->> 'rank') is not null, 'reveal done: player sees their final rank');
+reset role;
+select pg_temp.ok((select (m -> 'score' ->> 'points')::int
+                          = (m -> 'score' ->> 'task_points')::int + (select sum((r ->> 'points')::int) from jsonb_array_elements(m -> 'score' -> 'rounds') r)
+                     and jsonb_array_length(m -> 'score' -> 'rounds') = (select count(*) from public.games where scored and status = 'done')
+                   from (select public.games_me((select access_token from t_tok)) as m) x),
+                  'round-by-round points add up to the total, one entry per finished round');
+select pg_temp.as_anon();
 
 -- ── 10. Half-time mode ──────────────────────────────────────────────────────────────────
 select pg_temp.as_org();
@@ -206,16 +229,38 @@ select pg_temp.ok(jsonb_array_length(public.games_public() -> 'top5') = 5 and pu
 select pg_temp.as_org();
 update public.game_settings set display_mode = 'leaderboard', scores_visibility = 'auto';
 
--- ── 11. Shared /me link: pick your name once ────────────────────────────────────────────
+-- ── 11. Shared /me link: pick your name, then type your code ───────────────────────────
+reset role; -- helpers below must run as the database owner
+create function pg_temp.pcode(p_name text) returns text language sql security definer as $$
+  select code from public.players where name = p_name $$;
+create function pg_temp.wrong(p_name text) returns text language sql security definer as $$
+  select lpad(((code::int + 1) % 10000)::text, 4, '0') from public.players where name = p_name $$;
+select pg_temp.ok((select bool_and(code ~ '^[0-9]{4}$') from public.players), 'every player has a 4-digit code');
+select pg_temp.as_org();
+select pg_temp.ok((select api_code ~ '^[0-9]{4}$' from (select code as api_code from public.players order by created_at desc limit 1) x),
+                  'organisers can read codes');
 select pg_temp.as_anon();
 select pg_temp.ok(jsonb_array_length(public.games_roster()) = 22, 'roster lists everyone except early leavers');
-select pg_temp.ok(public.games_roster()::text !~ '(access_token|task)', 'roster has no tokens or tasks');
-select pg_temp.ok(public.games_claim(pg_temp.pid('P12')) is not null, 'first pick of a name gets the token');
-select pg_temp.ok(public.games_claim(pg_temp.pid('P12')) is null, 'second pick of the same name gets nothing');
+select pg_temp.ok(public.games_roster()::text !~ '(access_token|task|code)', 'roster has no tokens, tasks or codes');
+select pg_temp.ok(public.games_claim(pg_temp.pid('P12'), pg_temp.wrong('P12')) ->> 'error' = 'wrong_code', 'wrong code is refused');
+select pg_temp.ok((public.games_claim(pg_temp.pid('P12'), '') ->> 'tries_left')::int = 3, 'wrong tries are counted');
+select pg_temp.ok(public.games_claim(pg_temp.pid('P12'), pg_temp.pcode('P12')) ? 'token', 'right code gets the token');
+select pg_temp.ok(public.games_claim(pg_temp.pid('P12'), pg_temp.pcode('P12')) ->> 'error' = 'taken', 'second pick of the same name is refused, even with the code');
 select pg_temp.as_org();
 select public.games_reset_claim(pg_temp.pid('P12'));
 select pg_temp.as_anon();
-select pg_temp.ok(public.games_claim(pg_temp.pid('P12')) is not null, 'after an organiser reset the name can be picked again');
+select pg_temp.ok(public.games_claim(pg_temp.pid('P12'), pg_temp.pcode('P12')) ? 'token', 'after an organiser reset the name can be picked again');
+do $$ begin for i in 1..5 loop perform public.games_claim(pg_temp.pid('P13'), pg_temp.wrong('P13')); end loop; end $$;
+select pg_temp.ok(public.games_claim(pg_temp.pid('P13'), pg_temp.pcode('P13')) ->> 'error' = 'locked', 'five wrong codes lock the name, even for the right code');
+select pg_temp.ok(public.games_roster() @> '[{"locked": true}]', 'the name picker shows the lock');
+select pg_temp.as_org();
+select public.games_reset_claim(pg_temp.pid('P13'));
+select pg_temp.as_anon();
+select pg_temp.ok(public.games_claim(pg_temp.pid('P13'), pg_temp.pcode('P13')) ? 'token', 'an organiser reset unlocks it');
+select pg_temp.as_org();
+insert into public.players (name) values ('Walk-in code check');
+select pg_temp.ok((select code ~ '^[0-9]{4}$' from public.players where name = 'Walk-in code check'), 'walk-ins get a code automatically');
+delete from public.players where name = 'Walk-in code check';
 
 -- ── 12. Nobody but organisers can read private data or write anything ───────────────────
 select pg_temp.as_anon();

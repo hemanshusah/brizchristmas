@@ -28,7 +28,7 @@ export default function CheckinTab() {
     const least = Math.min(...data.tasks.map((t) => used.get(t.task_no) ?? 0))
     const free = data.tasks.filter((t) => (used.get(t.task_no) ?? 0) === least)
     const task = free.length ? free[Math.floor(Math.random() * free.length)].task_no : null
-    const ok = await act(() => api.addPlayer(name, true, task), `${name} added and checked in`)
+    const ok = await act(() => api.addPlayer(name, true, task), (code) => `${name} added and checked in. Their code is ${code}`)
     if (ok) setWalkIn('')
   }
 
@@ -61,6 +61,11 @@ export default function CheckinTab() {
         <label htmlFor="checkin-search" className="sr-only">Search players</label>
         <input id="checkin-search" type="search" className="field" placeholder="Search names" value={q} onChange={(e) => setQ(e.target.value)} />
 
+        {players.length > 0 && players.every((p) => !p.code) && (
+          <p role="status" className="mt-3 rounded-xl border border-berry/40 bg-berry/10 px-3 py-2 text-[14.5px]">
+            Player codes aren’t switched on yet. Run <code>0005_games_codes.sql</code> in the Supabase SQL editor, then reload.
+          </p>
+        )}
         {players.length === 0 && <p className="mt-3 text-muted">No players yet. Import from RSVPs on the Setup tab, or add walk-ins above.</p>}
         <ul className="mt-2 divide-y divide-line">
           {shown.map((p) => (
@@ -69,9 +74,17 @@ export default function CheckinTab() {
                 <button type="button" className="min-h-[44px] min-w-0 flex-1 text-left" onClick={() => setOpen(open === p.id ? null : p.id)} aria-expanded={open === p.id}>
                   <span className={`block truncate ${p.left_early ? 'text-muted line-through' : ''}`}>{p.name}</span>
                   <span className="block text-[12.5px] text-muted">
-                    {[p.is_plus_one && 'plus-one', p.left_early && 'left early', p.claimed_at && 'phone linked'].filter(Boolean).join(' · ') || ' '}
+                    {[p.is_plus_one && 'plus-one', p.left_early && 'left early', p.claimed_at && 'phone linked',
+                      p.wrong_tries >= 5 && 'locked: too many wrong codes'].filter(Boolean).join(' · ') || ' '}
                   </span>
                 </button>
+                {p.code && (
+                  <span title={`${p.name}’s code for the player page`} aria-label={`Code ${p.code.split('').join(' ')}`}
+                    className={`flex-none rounded-lg border px-2 py-1 font-mono text-[17px] font-semibold tracking-[.18em] tabular-nums ${
+                      p.wrong_tries >= 5 ? 'border-berry/60 text-berry' : 'border-line text-blue dark:text-ice'}`}>
+                    {p.code}
+                  </span>
+                )}
                 <Toggle
                   label={`${p.name} present`}
                   on={p.present && !p.left_early}
@@ -91,7 +104,6 @@ export default function CheckinTab() {
 function PlayerEdit({ p, onClose }: { p: Player; onClose: () => void }) {
   const { api, act, busy, setPlayer } = useConsole()
   const [name, setName] = useState(p.name)
-  const link = `${location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}/me/${p.access_token}`
   return (
     <div className="mb-2 grid gap-2 rounded-xl bg-bg p-3">
       <div className="flex gap-2">
@@ -108,13 +120,10 @@ function PlayerEdit({ p, onClose }: { p: Player; onClose: () => void }) {
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
             onClick={() => setPlayer(p.id, { left_early: true, present: false }, `${p.name} left early (points kept)`)}>Left early</button>
         )}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigator.clipboard?.writeText(link).then(() => alert('Personal link copied.'), () => prompt('Personal link', link))}>
-          Copy personal link
-        </button>
-        {p.claimed_at && (
+        {(p.claimed_at || p.wrong_tries > 0) && (
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
-            onClick={() => confirm(`Unlink ${p.name}’s phone? Their old link stops working and they can pick their name again.`) && act(() => api.resetClaim(p.id), 'Link reset')}>
-            Reset phone link
+            onClick={() => confirm(`Reset ${p.name}’s phone? Any phone showing their page is signed out, and they can tap their name and type code ${p.code} again.`) && act(() => api.resetClaim(p.id), p.wrong_tries >= 5 && !p.claimed_at ? `${p.name} unlocked` : 'Phone reset')}>
+            {p.wrong_tries >= 5 && !p.claimed_at ? 'Unlock' : 'Reset phone link'}
           </button>
         )}
         <button type="button" className="btn btn-ghost btn-sm text-berry" disabled={busy}

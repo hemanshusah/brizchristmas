@@ -7,38 +7,48 @@ import { ordinal } from '../../lib/games/logic'
 import { Snow } from '../../components/Snow'
 import { StringLights } from '../../components/StringLights'
 import { HIDDEN_MESSAGE, RevealStage, useRevealTimer, useServerOffset } from '../../components/games/ui'
+import { Standings } from '../../components/games/Standings'
+import { MyRounds } from '../../components/games/MyRounds'
+import { MissionNudge } from '../../components/games/MissionNudge'
+import { useIsPhone } from '../../components/games/decor'
 import { Bauble, CountUp, GiftTag, RoundGarland, SealedGift, initials, placeTone, pxUnit, teamSwatch } from '../../components/games/decor'
 
 /**
- * Player page.
- *   /me          the shared link (one QR for everyone): pick your name once; this phone remembers you
- *   /me/<token>  your personal page
+ * Player page, on one shared link (/me) for everyone: tap your name, type the 4-digit code from
+ * your card, and this phone remembers you. The page only opens on the phone that claimed it:
+ * the key stays in this browser's storage and never appears in the address bar.
+ * An old /me/<key> link is moved into storage and the address cleaned straight away.
  */
 export default function Me() {
-  const { token } = useParams()
+  const { token: urlToken } = useParams()
   const navigate = useNavigate()
   const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get('preview') : null
+  const phone = useIsPhone()
+  const [token, setToken] = useState<string | null>(() => (preview ? null : urlToken ?? savedToken()))
 
   useEffect(() => {
     document.title = 'My score · Briz Christmas'
-    if (!token && !preview) {
-      const t = savedToken()
-      if (t) navigate(`/me/${t}`, { replace: true })
+    if (urlToken && !preview) {
+      saveToken(urlToken)
+      navigate('/me', { replace: true })
     }
-  }, [token, navigate, preview])
+  }, [urlToken, navigate, preview])
+
+  const signedIn = (t: string) => { saveToken(t); setToken(t) }
+  const forget = () => { saveToken(null); setToken(null) }
 
   return (
     <div className="night relative min-h-screen overflow-x-hidden">
       <StringLights />
-      <Snow />
+      {!phone && <Snow />}
       <div className="relative z-[2] mx-auto max-w-[480px] px-5 pb-12 pt-[92px]">
         <p className="eyebrow">Briz Christmas · Games night</p>
         {!supabase && !preview ? (
           <p className="mt-6">Scores aren’t connected yet.</p>
         ) : token || preview ? (
-          <PlayerView token={token ?? 'preview'} preview={preview} />
+          <PlayerView token={token ?? 'preview'} preview={preview} onForget={forget} />
         ) : (
-          <PickName />
+          <PickName onClaimed={signedIn} />
         )}
       </div>
     </div>
@@ -47,12 +57,13 @@ export default function Me() {
 
 /* ── Shared link: who are you? ───────────────────────────────────────────── */
 
-function PickName() {
-  const navigate = useNavigate()
+function PickName({ onClaimed }: { onClaimed: (token: string) => void }) {
   const [roster, setRoster] = useState<RosterEntry[] | null>(null)
   const [q, setQ] = useState('')
   const [chosen, setChosen] = useState<RosterEntry | null>(null)
+  const [code, setCode] = useState('')
   const [error, setError] = useState('')
+  const [codeError, setCodeError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const refresh = useCallback(() => {
@@ -68,22 +79,28 @@ function PickName() {
     return (roster ?? []).filter((r) => !s || r.name.toLowerCase().includes(s))
   }, [roster, q])
 
-  const confirm = async () => {
-    if (!chosen) return
+  const pick = (r: RosterEntry | null) => { setChosen(r); setCode(''); setCodeError(''); setError('') }
+
+  const confirm = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!chosen || code.length !== 4) return
     setBusy(true)
-    setError('')
+    setCodeError('')
     try {
-      const t = await claim(supabase!, chosen.id)
-      if (!t) {
-        setError(`Someone has already picked ${chosen.name} on another phone. Ask an organiser to reset it.`)
-        setChosen(null)
-        refresh()
+      const r = await claim(supabase!, chosen.id, code)
+      if ('token' in r) return onClaimed(r.token)
+      if (r.error === 'wrong_code') {
+        setCode('')
+        setCodeError(`That code doesn’t match. ${r.tries_left} ${r.tries_left === 1 ? 'try' : 'tries'} left.`)
         return
       }
-      saveToken(t)
-      navigate(`/me/${t}`, { replace: true })
+      setError(r.error === 'taken' ? `${chosen.name} is already open on another phone. Ask an organiser to reset it.`
+        : r.error === 'locked' ? `Too many wrong codes for ${chosen.name}. Ask an organiser to unlock it.`
+        : 'That name isn’t on the list any more.')
+      pick(null)
+      refresh()
     } catch {
-      setError('That didn’t work. Check your connection and try again.')
+      setCodeError('That didn’t work. Check your connection and try again.')
     } finally {
       setBusy(false)
     }
@@ -92,20 +109,27 @@ function PickName() {
   return (
     <main>
       <h1 className="font-display mt-1 text-[46px] italic leading-[0.95]">Who are <span className="foil">you?</span></h1>
-      <p className="mt-2 text-ice">Find your name and tap it. This phone will remember you all night.</p>
+      <p className="mt-2 text-ice">Tap your name, then type the code from your card. This phone remembers you all night.</p>
 
       <AnimatePresence mode="wait">
         {chosen ? (
-          <motion.div key="confirm" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+          <motion.form key="confirm" onSubmit={confirm} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
             className="paper mt-6 rounded-[20px] p-6 text-center">
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#1747b8] font-display text-[28px] text-white">{initials(chosen.name)}</span>
-            <p className="font-display mt-3 text-[30px] italic leading-tight">You’re {chosen.name}?</p>
-            <p className="mt-1 text-[15px] text-[#5b6580]">Your score and your secret mission open on this phone. Only pick your own name!</p>
-            <div className="mt-5 grid gap-2">
-              <button type="button" className="btn btn-primary !min-h-[52px]" onClick={confirm} disabled={busy}>{busy ? 'One moment…' : 'Yes, that’s me'}</button>
-              <button type="button" className="btn !min-h-[48px] text-[#1747b8]" onClick={() => setChosen(null)}>Not me, go back</button>
+            <p className="font-display mt-3 text-[30px] italic leading-tight">Hi, {chosen.name}</p>
+            <label htmlFor="me-code" className="mt-1 block text-[15px] text-[#5b6580]">Type the 4-digit code from your card</label>
+            <input id="me-code" value={code} autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={4} pattern="[0-9]{4}"
+              aria-invalid={!!codeError} aria-describedby={codeError ? 'me-code-error' : undefined}
+              onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 4)); setCodeError('') }}
+              className="mx-auto mt-3 block w-[200px] rounded-2xl border-2 border-[#d9cfb4] bg-white py-2 text-center font-display text-[40px] tracking-[.4em] text-[#1b2440] outline-none focus:border-[#1747b8]"
+              style={{ paddingLeft: '.4em' }} />
+            {codeError && <p id="me-code-error" role="alert" className="mt-2 text-[14.5px] font-medium text-[#b3263a]">{codeError}</p>}
+            <p className="mt-3 text-[13.5px] text-[#5b6580]">No card? An organiser can tell you your code.</p>
+            <div className="mt-4 grid gap-2">
+              <button type="submit" className="btn btn-primary !min-h-[52px]" disabled={busy || code.length !== 4}>{busy ? 'Checking…' : 'Open my page'}</button>
+              <button type="button" className="btn !min-h-[48px] text-[#1747b8]" onClick={() => pick(null)}>Not me, go back</button>
             </div>
-          </motion.div>
+          </motion.form>
         ) : (
           <motion.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <div className="relative mt-6">
@@ -119,13 +143,13 @@ function PickName() {
             <ul className="mt-4 grid grid-cols-2 gap-2.5">
               {shown.map((r, i) => (
                 <li key={r.id}>
-                  <button type="button" disabled={r.claimed} onClick={() => { setError(''); setChosen(r) }}
+                  <button type="button" disabled={r.claimed || r.locked} onClick={() => pick(r)}
                     className="flex min-h-[56px] w-full items-center gap-2.5 rounded-2xl border border-white/12 bg-white/[.06] px-3 text-left text-[15.5px] leading-tight transition hover:bg-white/[.12] active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-40">
                     <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-[12.5px] font-medium"
                       style={{ background: teamSwatch(i).bg, color: teamSwatch(i).fg }}>{initials(r.name)}</span>
                     <span className="min-w-0">
-                      <span className="block truncate">{r.name}</span>
-                      {r.claimed && <span className="block text-[11.5px] tracking-wide text-ice">taken</span>}
+                      <span className="line-clamp-2 block break-words">{r.name}</span>
+                      {(r.claimed || r.locked) && <span className="block text-[11.5px] tracking-wide text-ice">{r.claimed ? 'taken' : 'locked, ask an organiser'}</span>}
                     </span>
                   </button>
                 </li>
@@ -140,10 +164,10 @@ function PickName() {
 
 /* ── Personal page ───────────────────────────────────────────────────────── */
 
-function PlayerView({ token, preview }: { token: string; preview: string | null }) {
-  const navigate = useNavigate()
+function PlayerView({ token, preview, onForget }: { token: string; preview: string | null; onForget: () => void }) {
   const [me, setMe] = useState<MyState | null | undefined>(undefined) // undefined = loading, null = unknown link
   const [failed, setFailed] = useState(false)
+  const [missionSignal, setMissionSignal] = useState(0)
   const version = useRef(-1)
 
   const refresh = useCallback(async (v?: number) => {
@@ -153,7 +177,6 @@ function PlayerView({ token, preview }: { token: string; preview: string | null 
       if (m) version.current = m.public.version
       setMe(m)
       setFailed(false)
-      if (m) saveToken(token)
     } catch {
       setFailed(true)
     }
@@ -178,12 +201,9 @@ function PlayerView({ token, preview }: { token: string; preview: string | null 
   if (me === null) {
     return (
       <main className="paper mt-6 rounded-[20px] p-6" role="alert">
-        <h1 className="font-display text-[34px] italic leading-tight">Link not recognised</h1>
-        <p className="mt-2 text-[#5b6580]">This score link doesn’t match any player. It may have been reset by an organiser.</p>
-        <button type="button" className="btn btn-primary mt-5"
-          onClick={() => { if (savedToken() === token) saveToken(null); navigate('/me', { replace: true }) }}>
-          Pick your name
-        </button>
+        <h1 className="font-display text-[34px] italic leading-tight">This phone was signed out</h1>
+        <p className="mt-2 text-[#5b6580]">An organiser reset your page, or it was opened on another phone. Pick your name and type your code again.</p>
+        <button type="button" className="btn btn-primary mt-5" onClick={onForget}>Pick your name</button>
       </main>
     )
   }
@@ -195,6 +215,7 @@ function PlayerView({ token, preview }: { token: string; preview: string | null 
   const done = p.rounds_total - p.rounds_left
   const live = p.current?.status === 'live' && !!p.current.scored
   const first = me.player.name.split(' ')[0]
+  const nudge = !!me.task.text && !me.task.done && !me.player.left_early && !reveal && !!p.current
 
   return (
     <main>
@@ -229,6 +250,11 @@ function PlayerView({ token, preview }: { token: string; preview: string | null 
               <p className="eyebrow">{s.tied ? 'Tied ' : ''}{ordinal(s.rank)} of {s.of}</p>
               <p className="font-display text-[64px] leading-[0.9] tabular-nums"><CountUp value={s.points} /><span className="ml-1.5 text-[22px] italic text-ice">pts</span></p>
               <p className="mt-1.5 text-[15px] text-ice">{gapText(s)}</p>
+              {s.paused && (
+                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-gold/10 px-2.5 py-0.5 text-[12.5px] text-gold">
+                  <span aria-hidden="true">❚❚</span> Paused · last {(p.paused_rounds ?? 2) === 1 ? 'round' : `${p.paused_rounds ?? 2} rounds`} secret
+                </p>
+              )}
             </div>
           </div>
         ) : me.player.left_early ? (
@@ -251,45 +277,46 @@ function PlayerView({ token, preview }: { token: string; preview: string | null 
       )}
 
       {/* Secret mission */}
-      {me.task.text && <Mission task={me.task} />}
+      {me.task.text && <Mission task={me.task} openSignal={missionSignal} />}
 
-      {/* Top five */}
-      {!revealing && (p.board?.some((r) => r.points > 0) || p.top5) && (
+      {/* Leaderboard */}
+      {!revealing && p.board?.some((r) => r.points > 0) && <Standings rows={p.board} me={me.player.name} final={reveal?.stage === 4} paused={p.paused ? p.paused_rounds ?? 2 : 0} />}
+      {!revealing && !p.board && p.top5 && (
         <section className="mt-6">
-          <h2 className="font-display mb-2 text-[26px] italic">{p.board ? (reveal ? 'Final top five' : 'Top five') : 'Half-time top five'}</h2>
+          <h2 className="font-display mb-2 text-[26px] italic">Half-time top five</h2>
           <ol className="rounded-[20px] border border-white/10 bg-white/[.05] px-4 py-2">
-            {p.board
-              ? p.board.slice(0, 5).map((r) => (
-                  <li key={r.name} className="flex min-h-[44px] items-baseline gap-2.5 text-[16.5px]">
-                    <span className="font-display w-6 flex-none text-right text-[19px]" style={{ color: r.rank === 1 ? '#efbd45' : r.rank === 2 ? '#d5deef' : r.rank === 3 ? '#d8894a' : 'var(--ice)' }}>{r.rank}</span>
-                    <span className={`truncate ${r.name === me.player.name ? 'font-medium' : ''}`}>{r.name}</span>
-                    <span className="leader" aria-hidden="true" />
-                    <span className="tabular-nums">{r.points}</span>
-                  </li>
-                ))
-              : p.top5!.map((n) => (
-                  <li key={n} className="flex min-h-[44px] items-center gap-2.5 text-[16.5px]"><span className="text-gold">✦</span>{n}</li>
-                ))}
+            {p.top5.map((n, i) => (
+              <motion.li key={n} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.12 }}
+                className="flex min-h-[44px] items-center gap-2.5 text-[16.5px]"><span className="text-gold">✦</span>{n}</motion.li>
+            ))}
           </ol>
-          {!p.board && <p className="mt-1.5 text-[13.5px] text-ice">In no particular order of points.</p>}
+          <p className="mt-1.5 text-[13.5px] text-ice">In no particular order of points.</p>
         </section>
       )}
 
+      {/* Round by round */}
+      {!revealing && s?.rounds && <MyRounds rounds={s.rounds} taskPoints={s.task_points ?? 0} total={s.points} sealed={s.paused ? p.paused_rounds ?? 2 : 0} />}
+
       <p className="mt-10 text-center text-[13.5px] text-ice/80">
         <Link to="/games" className="underline underline-offset-4">See the full leaderboard</Link>
-        <span className="mx-2 opacity-50">·</span>
-        <Link to="/me" onClick={() => saveToken(null)} className="underline underline-offset-4">Not {first}?</Link>
       </p>
+      <MissionNudge active={nudge} name={first} roundKey={p.current?.id ?? null} onOpen={() => setMissionSignal((n) => n + 1)} />
     </main>
   )
 }
 
 /** The secret mission arrives sealed, so nobody reads it over your shoulder. Tap to open. */
-function Mission({ task }: { task: MyState['task'] }) {
+function Mission({ task, openSignal }: { task: MyState['task']; openSignal: number }) {
   const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!openSignal) return
+    setOpen(true)
+    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [openSignal])
   const stamp = task.filmed ? { text: 'Filmed!', color: '#b9851c' } : task.done ? { text: 'Completed', color: '#1f8a5b' } : null
   return (
-    <section className="mt-6">
+    <section ref={ref} className="mt-6 scroll-mt-24">
       <h2 className="font-display mb-2.5 text-[26px] italic">Secret mission</h2>
       <AnimatePresence mode="wait" initial={false}>
         {!open ? (

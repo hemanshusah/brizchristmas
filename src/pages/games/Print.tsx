@@ -3,6 +3,7 @@ import { useParams } from 'react-router'
 import { OrganiserGate } from '../../components/OrganiserGate'
 import { supabase } from '../../lib/supabase'
 import { loadAdmin, type AdminData } from '../../lib/games/api'
+import { gamesUrlShort } from '../../lib/site'
 
 /* Print views: /masu/games/print/cards (welcome cards, two per A4) and /masu/games/print/sheet (backup scoresheet). */
 
@@ -67,7 +68,7 @@ function PrintBody({ what }: { what: 'cards' | 'sheet' }) {
 
 function Cards({ data, players }: { data: AdminData; players: AdminData['players'] }) {
   const text = new Map(data.tasks.map((t) => [t.task_no, t.text]))
-  const link = `${location.host}${import.meta.env.BASE_URL.replace(/\/$/, '')}/me`
+  const link = gamesUrlShort()
   const pages: AdminData['players'][] = []
   for (let i = 0; i < players.length; i += 2) pages.push(players.slice(i, i + 2))
   const s = data.settings
@@ -81,7 +82,7 @@ function Cards({ data, players }: { data: AdminData; players: AdminData['players
                 <p style={{ fontSize: '10.5pt', color: '#cfe0ff', letterSpacing: '0.04em' }}>BRIZ CHRISTMAS GET-TOGETHER</p>
                 <h2 style={{ fontSize: p.name.length > 16 ? '28pt' : '36pt', lineHeight: 1.05, marginTop: '10mm' }}>Welcome,<br />{p.name}!</h2>
                 <div style={{ marginTop: 'auto' }}>
-                  <p style={{ fontSize: '13pt' }}>Scan the QR code on your table to track your score.</p>
+                  <p style={{ fontSize: '13pt' }}>Scan the QR code, tap your name and type the code inside this card.</p>
                   <p style={{ fontSize: '10pt', color: '#cfe0ff', marginTop: '2mm' }}>{link}</p>
                 </div>
               </div>
@@ -91,6 +92,10 @@ function Cards({ data, players }: { data: AdminData; players: AdminData['players
                 <p style={{ fontSize: '14pt', lineHeight: 1.4, marginTop: '5mm' }}>{p.task_no ? text.get(p.task_no) : '(No task assigned yet)'}</p>
                 <p style={{ marginTop: 'auto', fontSize: '11.5pt', color: '#53607a' }}>
                   {s.pts_task_done} points, +{s.pts_task_filmed} if a teammate films it. Tell an organiser when it’s done.
+                </p>
+                <p style={{ marginTop: '4mm', display: 'flex', alignItems: 'center', gap: '4mm', fontSize: '11pt', color: '#53607a' }}>
+                  Your code for {link.replace(/^https?:\/\//, '')}
+                  <span style={{ border: '0.5mm solid #1747b8', borderRadius: '2mm', padding: '1mm 3mm', fontSize: '20pt', letterSpacing: '0.25em', color: '#1747b8', fontWeight: 600 }}>{p.code}</span>
                 </p>
               </div>
             </div>

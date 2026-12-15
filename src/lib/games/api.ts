@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Game, GameResult, GameSettings, GameTeam, Player, TeamMember } from './logic'
+import type { Game, GameResult, GameSettings, GameTeam, Player, RoundLine, TeamMember } from './logic'
 
 /* ── Public shapes (from games_public / games_me) ─────────────────────────── */
 
@@ -11,6 +11,9 @@ export interface PublicState {
   now: string
   version: number
   visible: boolean
+  /** final rounds in auto mode: the board shows the scores from before them (migration 0007) */
+  paused?: boolean
+  paused_rounds?: number
   display_mode: 'leaderboard' | 'halftime'
   rounds_left: number
   rounds_total: number
@@ -30,11 +33,16 @@ export interface MyState {
   task: { no: number | null; text: string | null; done: boolean; filmed: boolean }
   team: { index: number; label: string; mates: string[] } | null
   /** null while scores are hidden */
-  score: { points: number; rank: number; of: number; tied: boolean; above_rank: number | null; above_points: number | null } | null
+  score: {
+    points: number; rank: number; of: number; tied: boolean; above_rank: number | null; above_points: number | null
+    /** what they earned in each finished round, in playing order (added in migration 0006) */
+    rounds?: RoundLine[]; task_points?: number; paused?: boolean
+  } | null
   public: PublicState
 }
 
-export interface RosterEntry { id: string; name: string; claimed: boolean }
+export interface RosterEntry { id: string; name: string; claimed: boolean; locked?: boolean }
+export type ClaimResult = { token: string } | { error: 'wrong_code' | 'locked' | 'taken' | 'unknown'; tries_left?: number }
 
 export interface HiddenTask { task_no: number; text: string }
 export interface AuditEntry { id: number; at: string; txid: number; organiser_email: string | null; action: string; undone: boolean }
@@ -60,7 +68,8 @@ const check = <T,>(r: { data: T; error: { message: string } | null }): T => {
 export const loadPublic = async (sb: SupabaseClient) => check(await sb.rpc('games_public')) as PublicState
 export const loadMe = async (sb: SupabaseClient, token: string) => check(await sb.rpc('games_me', { p_token: token })) as MyState | null
 export const loadRoster = async (sb: SupabaseClient) => check(await sb.rpc('games_roster')) as RosterEntry[]
-export const claim = async (sb: SupabaseClient, id: string) => check(await sb.rpc('games_claim', { p_player_id: id })) as string | null
+export const claim = async (sb: SupabaseClient, id: string, code: string) =>
+  check(await sb.rpc('games_claim', { p_player_id: id, p_code: code })) as ClaimResult
 
 /* ── Organisers ──────────────────────────────────────────────────────────── */
 
@@ -95,7 +104,9 @@ export function adminApi(sb: SupabaseClient) {
   }
   return {
     updateSettings: (patch: Partial<GameSettings>) => run(sb.from('game_settings').update(patch).eq('id', 1)),
-    addPlayer: (name: string, present: boolean, task_no: number | null = null) => run(sb.from('players').insert({ name: name.trim(), present, task_no })),
+    /** Returns the new player's 4-digit code (the database picks it). */
+    addPlayer: async (name: string, present: boolean, task_no: number | null = null) =>
+      (check(await sb.from('players').insert({ name: name.trim(), present, task_no }).select('code').single()) as { code: string }).code,
     updatePlayer: (id: string, patch: Partial<Player>) => run(sb.from('players').update(patch).eq('id', id)),
     deletePlayer: (id: string) => run(sb.from('players').delete().eq('id', id)),
     updateGame: (id: number, patch: Partial<Game>) => run(sb.from('games').update(patch).eq('id', id)),
@@ -109,6 +120,7 @@ export function adminApi(sb: SupabaseClient) {
       rpc<void>('games_set_teams', { p_game_id: gameId, p_teams: teams, p_also_next: alsoNext }),
     saveResults: (gameId: number, places: (number | null)[]) => rpc<void>('games_save_results', { p_game_id: gameId, p_places: places }),
     undo: () => rpc<string | null>('games_undo'),
+    reset: (removePlayers: boolean) => rpc<void>('games_reset', { p_remove_players: removePlayers }),
     resetClaim: (id: string) => rpc<void>('games_reset_claim', { p_player_id: id }),
   }
 }

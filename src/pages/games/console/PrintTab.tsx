@@ -1,9 +1,10 @@
 import { Link } from 'react-router'
 import { Section, useConsole } from '../Console'
+import { gamesUrl } from '../../../lib/site'
 
 export default function PrintTab() {
   const { data } = useConsole()
-  const shared = `${location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}/me`
+  const shared = gamesUrl()
   const noTask = data.players.filter((p) => p.task_no == null).length
   return (
     <>

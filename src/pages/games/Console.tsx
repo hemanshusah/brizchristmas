@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { OrganiserGate } from '../../components/OrganiserGate'
 import { supabase } from '../../lib/supabase'
 import { adminApi, loadAdmin, watchGames, type AdminApi, type AdminData } from '../../lib/games/api'
-import { computeBoard, roundsLeft, scoresVisible, type BoardRow, type Game, type GameSettings, type Player } from '../../lib/games/logic'
+import { computeBoard, scoresVisible, type BoardRow, type Game, type GameSettings, type Player } from '../../lib/games/logic'
 import SetupTab from './console/SetupTab'
 import CheckinTab from './console/CheckinTab'
 import RunTab from './console/RunTab'
@@ -149,7 +149,6 @@ function ConsoleBody() {
   }
 
   const visible = scoresVisible(data.settings, data.games)
-  const left = roundsLeft(data.games)
   const ctx: ConsoleCtx = { data, api, board, act, busy, reload, setPlayer, setGame, setSettings }
 
   const undo = () =>
@@ -176,8 +175,8 @@ function ConsoleBody() {
             {data.settings.reveal_started_at
               ? 'Reveal running on TV and phones'
               : visible
-                ? `Players and TV can see scores${data.settings.scores_visibility === 'auto' ? ` (auto: hide at ${data.settings.hide_when_rounds_left} rounds left)` : ''}`
-                : `Scores hidden from players and TV${data.settings.scores_visibility === 'auto' ? ` (auto, ${left} round${left === 1 ? '' : 's'} left)` : ''}`}
+                ? `Players and TV can see scores${data.settings.scores_visibility === 'auto' ? ` (auto: pauses at ${data.settings.hide_when_rounds_left} rounds left)` : ''}`
+                : (data.settings.scores_visibility === 'auto' ? `Scores paused: players and TV see the standings from before the last ${data.settings.hide_when_rounds_left} rounds` : 'Scores hidden from players and TV')}
           </span>
           <button
             type="button"

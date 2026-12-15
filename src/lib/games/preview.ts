@@ -38,6 +38,7 @@ export function previewPublic(kind: string): PublicState {
   }
   const ago = (s: number) => new Date(now.getTime() - s * 1000).toISOString()
   switch (kind) {
+    case 'paused': return { ...base, visible: false, paused: true, paused_rounds: 2, rounds_left: 1, current: { ...base.current!, name: 'Cone Vision', number: 6, status: 'live' } }
     case 'hidden': return { ...base, visible: false, rounds_left: 2, current: { ...base.current!, name: 'Cone Vision', number: 6, status: 'upcoming' }, board: null }
     case 'halftime': return { ...base, board: null, top5: NAMES.slice(0, 5) }
     case 'teams': return { ...base, teams_shown_at: ago(5), current: { ...base.current!, status: 'upcoming' } }
@@ -53,10 +54,21 @@ export function previewPublic(kind: string): PublicState {
 export function previewMe(kind: string): MyState {
   const pub = previewPublic(kind)
   return {
-    player: { name: 'Prakriti Shrestha', present: true, left_early: false },
+    player: { name: kind === 'mid' ? 'Rachana' : 'Prakriti', present: true, left_early: false },
     task: { no: 23, text: 'Invent a secret "Briz Christmas handshake" and get three people to do it with you.', done: kind === 'final', filmed: false },
     team: { index: 2, label: 'White', mates: ['Bibek', 'Nirjala', 'Dipesh', 'Roshan'] },
-    score: pub.board || pub.reveal?.stage === 4 ? { points: 15, rank: 2, of: 22, tied: true, above_rank: 1, above_points: 17 } : null,
+    score: pub.board || pub.reveal?.stage === 4 ? {
+      paused: !!pub.paused,
+      points: 15, rank: 2, of: 22, tied: true, above_rank: 1, above_points: 17, task_points: 2,
+      rounds: [
+        { game: 'Blind Cup Stomp', team: 'Blue', team_index: 0, place: 1, points: 3 },
+        { game: 'Pass the Parcel Quiz', team: 'Gold', team_index: 4, place: 2, points: 2 },
+        { game: 'Elf Relay', team: null, team_index: null, place: null, points: 0 },
+        { game: 'Shirt and Balloon', team: 'White', team_index: 2, place: 1, points: 3 },
+        { game: 'Snowball Toss', team: 'Green', team_index: 1, place: 2, points: 2 },
+        { game: 'Carol Charades', team: 'White', team_index: 2, place: 1, points: 3 },
+      ].slice(0, kind === 'paused' ? 4 : 6),
+    } : null,
     public: pub,
   }
 }

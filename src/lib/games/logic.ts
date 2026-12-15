@@ -37,6 +37,8 @@ export interface Player {
   task_done: boolean
   task_filmed: boolean
   claimed_at: string | null
+  code: string
+  wrong_tries: number
   created_at: string
 }
 
@@ -368,4 +370,24 @@ export function timeBar(now: Date, s: Pick<GameSettings, 'hard_stop' | 'dinner_s
 export function ordinal(n: number): string {
   const s = ['th', 'st', 'nd', 'rd'], v = n % 100
   return n + (s[(v - 20) % 10] || s[v] || s[0])
+}
+
+/* ── One player's round-by-round points (mirrors games_my_rounds in SQL) ─── */
+
+export interface RoundLine { game: string; team: string | null; team_index: number | null; place: number | null; points: number }
+
+export function roundBreakdown(
+  playerId: string,
+  d: { games: Game[]; teams: GameTeam[]; members: TeamMember[]; results: GameResult[]; settings: Pick<GameSettings, 'pts_first' | 'pts_second' | 'pts_third'> },
+): RoundLine[] {
+  return d.games
+    .filter((g) => g.scored && g.status === 'done')
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((g) => {
+      const m = d.members.find((x) => x.game_id === g.id && x.player_id === playerId)
+      if (!m) return { game: g.name, team: null, team_index: null, place: null, points: 0 }
+      const place = d.results.find((r) => r.game_id === g.id && r.team_index === m.team_index)?.place ?? null
+      const team = d.teams.find((t) => t.game_id === g.id && t.team_index === m.team_index)?.label ?? null
+      return { game: g.name, team, team_index: m.team_index, place, points: placePoints(place, d.settings) }
+    })
 }

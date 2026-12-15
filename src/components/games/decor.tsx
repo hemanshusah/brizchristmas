@@ -235,3 +235,36 @@ export function useGains(rows: { name: string; points: number }[] | null) {
 
 export const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
+
+/** True on phone-sized screens (also when a phone is turned sideways). */
+export function useIsPhone() {
+  const q = '(max-width: 640px), (max-height: 500px) and (pointer: coarse)'
+  const [phone, setPhone] = useState(() => matchMedia(q).matches)
+  useEffect(() => {
+    const m = matchMedia(q)
+    const on = () => setPhone(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return phone
+}
+
+/** Shown while the board is paused for the final rounds (auto mode). */
+export function PausedBanner({ rounds, u }: { rounds: number; u: Unit }) {
+  return (
+    <div role="status" className="flex items-center rounded-2xl border border-gold/40 bg-[linear-gradient(90deg,rgba(243,205,98,.16),rgba(243,205,98,.04))]"
+      style={{ gap: u(12), padding: `${u(10)} ${u(14)}`, marginBottom: u(14) }}>
+      <span aria-hidden="true" className="pulse-glow flex flex-none items-center justify-center rounded-full bg-gold/90"
+        style={{ width: u(30), height: u(30), gap: u(3) }}>
+        <span className="rounded-sm bg-[#3a2a00]" style={{ width: u(4), height: u(12) }} />
+        <span className="rounded-sm bg-[#3a2a00]" style={{ width: u(4), height: u(12) }} />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-display italic leading-tight text-gold" style={{ fontSize: u(19) }}>Scores paused</span>
+        <span className="block text-ice" style={{ fontSize: u(13.5) }}>
+          Standings from before the final {rounds === 1 ? 'round' : `${rounds} rounds`}. Those points stay secret until the reveal. Everything to play for!
+        </span>
+      </span>
+    </div>
+  )
+}

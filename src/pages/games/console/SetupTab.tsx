@@ -10,6 +10,7 @@ export default function SetupTab() {
       <SettingsForm />
       <GamesList />
       <PlayersSetup />
+      <ResetGames />
     </>
   )
 }
@@ -67,7 +68,7 @@ function SettingsForm() {
       </div>
       <div className="mt-2 grid grid-cols-2 gap-2">
         {num('team_count', 'Teams', 2, 6)}
-        {num('hide_when_rounds_left', 'Hide scores at rounds left', 0, 20)}
+        {num('hide_when_rounds_left', 'Pause scores at rounds left', 0, 20)}
       </div>
       <p className="mt-1 text-[13.5px] text-muted">Suggested for {present} present: {suggestTeamCount(present)} teams.</p>
       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -229,6 +230,54 @@ function PlayersSetup() {
         Import adds guests who replied yes or maybe, and their plus-ones; running it again only adds new replies.
         Add walk-ins, check people in and edit names on the Check-in tab. Change anyone’s task on the Tasks tab.
       </p>
+    </Section>
+  )
+}
+
+/* ── Reset (for dry runs) ────────────────────────────────────────────────── */
+
+/** Two steps: pick what to clear, then type RESET to confirm. */
+function ResetGames() {
+  const { data, api, act, busy } = useConsole()
+  const [step, setStep] = useState<0 | 1>(0)
+  const [removePlayers, setRemovePlayers] = useState(false)
+  const [typed, setTyped] = useState('')
+  const played = data.games.filter((g) => g.status !== 'upcoming').length
+  const ticks = data.players.filter((p) => p.task_done || p.task_filmed).length
+  const cancel = () => { setStep(0); setTyped('') }
+  const go = () =>
+    act(() => api.reset(removePlayers), () => {
+      cancel()
+      setRemovePlayers(false)
+      return removePlayers ? 'Everything reset and players removed' : 'Scores and rounds reset'
+    })
+
+  return (
+    <Section title="Reset games">
+      <p className="text-[15px]">For test runs. Clears {played} played round{played === 1 ? '' : 's'}, all teams and placings, {ticks} hidden-task tick{ticks === 1 ? '' : 's'}, “left early”, and any reveal. Scores go back to zero.</p>
+      {step === 0 ? (
+        <div className="mt-3 space-y-3">
+          <label className="flex items-start gap-3 text-[15px]">
+            <input type="checkbox" className="mt-1 h-5 w-5 flex-none" checked={removePlayers} onChange={(e) => setRemovePlayers(e.target.checked)} />
+            <span>Also remove all {data.players.length} players <span className="text-muted">(otherwise players, check-in, hidden tasks and phone links stay)</span></span>
+          </label>
+          <button type="button" className="btn btn-sm border border-berry text-berry" disabled={busy} onClick={() => setStep(1)}>Reset…</button>
+        </div>
+      ) : (
+        <div className="mt-3 rounded-xl border-2 border-berry/60 bg-berry/5 p-3">
+          <p className="text-[15px] font-medium">
+            {removePlayers ? 'This clears every score and round and removes all players.' : 'This clears every score and round.'} It can’t be undone.
+          </p>
+          <label className="mt-2 block text-[14px]" htmlFor="reset-confirm">Type RESET to confirm</label>
+          <input id="reset-confirm" className="field mt-1 max-w-[220px]" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters" />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="btn btn-sm bg-berry text-white disabled:opacity-40" disabled={busy || typed.trim().toUpperCase() !== 'RESET'} onClick={go}>
+              {busy ? 'Resetting…' : removePlayers ? 'Reset everything' : 'Reset scores'}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={cancel}>Cancel</button>
+          </div>
+        </div>
+      )}
     </Section>
   )
 }
