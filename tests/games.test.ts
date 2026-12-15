@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  computeBoard, mulberry32, normalizePlaces, placePoints, randomTeams, repeatPairs, reshuffle, scoresVisible,
+  computeBoard, mulberry32, roundBreakdown, normalizePlaces, placePoints, randomTeams, repeatPairs, reshuffle, scoresVisible,
   sizeSpread, suggestTeamCount, timeBar,
   type Game, type GameResult, type GameSettings, type Player, type Round, type TeamMember,
 } from '../src/lib/games/logic.ts'
@@ -16,7 +16,7 @@ const S: GameSettings = {
 
 const player = (id: string, extra: Partial<Player> = {}): Player => ({
   id, name: id, access_token: id.padEnd(32, 'x'), rsvp_user_id: null, is_plus_one: false, present: true, left_early: false,
-  task_no: null, task_done: false, task_filmed: false, claimed_at: null, created_at: '', ...extra,
+  task_no: null, task_done: false, task_filmed: false, claimed_at: null, created_at: '', code: '0000', wrong_tries: 0, ...extra,
 })
 const game = (id: number, extra: Partial<Game> = {}): Game => ({
   id, sort_order: id, name: `Game ${id}`, scored: true, format: null, planned_minutes: 10, skip_priority: id,
@@ -61,6 +61,22 @@ test('skipped and unfinished rounds award nothing', () => {
   const board = computeBoard(players, games, [...r1.members, ...r2.members, ...r3.members], [...r1.results, ...r2.results, ...r3.results], S)
   assert.equal(board.find((x) => x.player_id === 'a')!.total, 3)
   assert.equal(board.find((x) => x.player_id === 'b')!.total, 2)
+})
+
+test('round-by-round lines add up to the round points, in playing order', () => {
+  const players = ['a', 'b', 'c'].map((id) => player(id))
+  const r1 = round(1, [['a'], ['b']], [1, 2])
+  const r2 = round(2, [['b'], ['a']], [null, 3])
+  const r3 = round(3, [['a'], ['b']], [1, 2]) // still live: not listed
+  const games = [game(2, { status: 'done', sort_order: 5 }), game(1, { status: 'done' }), game(3, { status: 'live' }), game(0, { scored: false, status: 'done' })]
+  const d = { games, teams: [], members: [...r1.members, ...r2.members, ...r3.members], results: [...r1.results, ...r2.results, ...r3.results], settings: S }
+  const a = roundBreakdown('a', d)
+  assert.deepEqual(a.map((l) => [l.game, l.place, l.points]), [['Game 1', 1, 3], ['Game 2', 3, 1]])
+  const board = computeBoard(players, games, d.members, d.results, S)
+  for (const id of ['a', 'b', 'c']) {
+    assert.equal(roundBreakdown(id, d).reduce((n, l) => n + l.points, 0), board.find((x) => x.player_id === id)!.round_points)
+  }
+  assert.deepEqual(roundBreakdown('c', d).map((l) => l.team_index), [null, null], 'sat out both rounds')
 })
 
 test('unscored rounds (the team pick) award nothing', () => {
