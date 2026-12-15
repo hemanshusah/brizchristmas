@@ -12,7 +12,7 @@ Stack: Vite + React + TypeScript, Tailwind CSS, Motion for React, Supabase (Post
 ## 1. Create the Supabase project
 
 1. Create a project at [supabase.com](https://supabase.com) (pick a region close to Kathmandu, e.g. Mumbai or Singapore).
-2. **Run the migrations**, in order: SQL Editor → paste `supabase/migrations/0001_init.sql` → Run, then the same with `supabase/migrations/0002_open_rsvp.sql`.
+2. **Run the migrations**, in order: SQL Editor → paste `supabase/migrations/0001_init.sql` → Run, then the same with `supabase/migrations/0002_open_rsvp.sql` `supabase/migrations/0003_games.sql` (games night), `0004_games_reset.sql` (reset button) and `0005_games_codes.sql` (player codes) `0006_games_round_breakdown.sql` (round-by-round points on each player page) and `0007_games_pause_scores.sql` (pause instead of hide for the final rounds).
    (Or with the Supabase CLI: `supabase link` then `supabase db push`.)
 3. **Seed**: edit `supabase/seed.sql`, replace `organiser@your-company.com` with the real organiser emails (one `insert` row each), then run it in the SQL Editor.
 4. **Check the security rules**: run `supabase/tests/rls_checks.sql` in the SQL Editor. Every line should print `PASS …`; it rolls itself back, so it leaves no data behind. It confirms that:
@@ -124,6 +124,41 @@ After the first deploy, paste the live link into WhatsApp to check the preview (
 
 ---
 
+## Running the games
+
+Games night lives next to the RSVP site and uses the same organiser sign-in.
+
+| Page | Who | What |
+| --- | --- | --- |
+| `/masu/games` | organisers, on a phone | the console: Setup, Check-in, Run, Tasks, Scores, Print |
+| `/scores` | the TV (full screen, 1920×1080) | current round, teams, live leaderboard, the reveal |
+| `/me` | everyone (one QR code on the tables) | tap your name, type the 4-digit code from your card; only that phone then shows your score, rank, team and secret mission |
+
+**Before the party**
+
+1. Run `0003_games.sql`, `0004_games_reset.sql` and `0005_games_codes.sql` (see step 1 above). It seeds the seven games and the 30 hidden tasks.
+2. Setup tab: check points (3/2/1, task 2, filmed +4), the 8:20 PM stop and the 7:00–7:45 dinner. Tap **Import from RSVPs**, then **Assign hidden tasks**.
+3. Print tab: print the welcome cards (two per A4, each with the player's secret mission and 4-digit code on the fold-over flap) and a backup scoresheet. Make one QR code for the `/me` link shown there.
+4. Open `/scores` on the TV laptop and press F11.
+
+**On the night**
+
+1. **Check-in**: toggle people present as they arrive; add walk-ins. Accept the suggested team count (4 up to 20 players, 5 from 21).
+2. **Run → Animal Call**: tap each player's animal, **Confirm teams** (these teams also play round 1), **Start**, then **Finish team pick**.
+3. Each scored round: **Start** → tap 1st/2nd/3rd per team (two teams can share a place) → **Save results** → **Reshuffle** (tap two people to swap; lower mix score = fewer repeat teammates) → **Confirm teams**. The TV shows the new teams for a minute.
+4. **Tasks**: tick Completed (and Filmed) when someone shows you their mission done.
+5. Watch the time bar. When it goes red it suggests which round to skip; nothing is skipped unless you tap.
+6. Once two scored rounds are left, the scores **pause** on phones and the TV: everyone still sees the standings from before those rounds (so they can work out what they need), and points from the final rounds stay secret until the reveal. Hidden-task points keep counting. Scores tab: Show / Hide (hides everything) / Auto (pause). You always see the true table.
+7. **Scores → Start reveal**: drumroll, 3rd, 2nd, 1st with confetti, then the final table on the TV and every phone.
+
+Made a mistake? **Undo** (top right) reverts the last saved action, and **Run → Rounds → Edit placings** reopens any finished round. Every change is in `audit_log` with the time and the organiser's email.
+
+**Privacy and safety.** Phones and the TV only get data through `games_public()` and `games_me(token)`. These leave out points and ranks while scores are hidden, and a player's task only appears on their own page. On the shared `/me` link a guest taps their name and types their 4-digit code (on their card, and next to their name in Check-in; walk-ins get one automatically and it shows when you add them). The page then opens only on that phone: the key is kept in the phone's browser storage, never in the address bar. A name can be opened on one phone only, and five wrong codes lock it. **Check-in → the player → Reset phone link** (or **Unlock**) signs out their phone and lets them enter the code again; the code itself stays the same. **Setup → Reset games** clears all scores and rounds for test runs (two steps; can't be undone).
+
+**Tests.** `npm test` runs the scoring, tie-break, auto-hide, reshuffle and time-bar unit tests. `supabase/tests/games_checks.sql` simulates a full evening (22 players, 5 teams, a late arrival, an early leaver, a skipped round, undo, the reveal) and checks the access rules. Run it with psql on a throwaway copy of the database, never on the live project.
+
+---
+
 ## Project layout
 
 ```
@@ -134,9 +169,13 @@ src/
   components/ Hero, StringLights, Tree, Snow, SantaFlyby, Countdown, ExpectStrip, RsvpForm,
               GuestList, Celebration, VenueReveal, MotionToggle, Footer, AddToCalendar, Share
   pages/      Rsvp.tsx, Organiser.tsx
+              games/ Console.tsx (+ console/*Tab.tsx), Scores.tsx (TV), Me.tsx (players), Print.tsx
+  lib/games/  logic.ts (scoring, reshuffle, time bar: shared by console and tests), api.ts
   styles/     tokens.css (colour tokens; --blue is a placeholder until the brand hex is confirmed)
 public/       favicon.svg, og-image.png
-supabase/     migrations/0001_init.sql, 0002_open_rsvp.sql, seed.sql, tests/rls_checks.sql
+supabase/     migrations/0001_init.sql, 0002_open_rsvp.sql, 0003_games.sql, 0004_games_reset.sql, 0005_games_codes.sql, seed.sql,
+              tests/rls_checks.sql, tests/games_checks.sql
+tests/        games.test.ts (npm test)
 ```
 
 ### Changing the brand blue
