@@ -309,6 +309,36 @@ begin
   raise notice 'PASS signed-in non-organisers can read nothing private and write nothing';
 end $$;
 
+-- ── 12. Welcome cards: only the RSVP'd person, only by their own token ─────────────────
+reset role;
+select pg_temp.as_org();
+insert into public.games_welcome (rsvp_user_id, message, photo)
+  values ('00000000-0000-4000-b000-000000000001', 'Welcome Asha!', 'data:image/png;base64,AAAA');
+select pg_temp.as_anon();
+do $$ begin
+  begin perform 1 from public.games_welcome; raise exception 'FAIL anon read welcome cards';
+  exception when insufficient_privilege then null; end;
+  raise notice 'PASS anon cannot read the welcome table';
+end $$;
+select pg_temp.ok(public.games_my_welcome((select access_token from t_tok)) ->> 'message' = 'Welcome Asha!', 'RSVP''d player sees their own welcome card');
+reset role;
+create temp table t_tok2 as select
+  (select access_token from public.players where is_plus_one and rsvp_user_id = '00000000-0000-4000-b000-000000000001') as guest,
+  (select access_token from public.players where rsvp_user_id is null limit 1) as walkin;
+grant select on t_tok2 to anon;
+select pg_temp.as_anon();
+select pg_temp.ok(public.games_my_welcome((select guest from t_tok2)) is null, 'plus-one does not get the host''s card');
+select pg_temp.ok(public.games_my_welcome((select walkin from t_tok2)) is null, 'walk-in (no RSVP) gets no card');
+select pg_temp.ok(public.games_my_welcome('nope-nope-nope-nope') is null, 'unknown token gets nothing');
+select pg_temp.as_stranger();
+do $$ declare n int; begin
+  update public.games_welcome set message = 'x'; get diagnostics n = row_count;
+  if n <> 0 or exists (select 1 from public.games_welcome) then raise exception 'FAIL stranger can see or change welcome cards'; end if;
+  raise notice 'PASS signed-in non-organisers cannot see or change welcome cards';
+end $$;
+select pg_temp.as_org();
+select pg_temp.ok(not exists (select 1 from public.games_welcome where message = 'x'), 'welcome card unchanged');
+
 select pg_temp.as_admin();
 select pg_temp.ok((select version from public.game_settings) > 0, 'games changes bump game_settings.version for live screens');
 select pg_temp.ok((select count(*) from public.audit_log where organiser_email = 'games-organiser@example.com') > 0, 'audit log records the organiser');

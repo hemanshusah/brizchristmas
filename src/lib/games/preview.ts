@@ -1,4 +1,4 @@
-import type { MyState, PublicState } from './api'
+import type { CardPerson, MyWelcome, MyState, PublicState } from './api'
 
 /*
   Sample data for designing the games pages without touching the database.
@@ -71,4 +71,37 @@ export function previewMe(kind: string): MyState {
     } : null,
     public: pub,
   }
+}
+
+/** Dev-only sample card. The photo is a local file kept out of git (public/dev-card-sample.png). */
+export function previewWelcome(kind: string): MyWelcome | null {
+  if (kind === 'nocard') return null
+  const name = kind === 'mid' ? 'Rachana Shrestha' : 'Prakriti Karki'
+  return {
+    name,
+    photo: kind === 'nophoto' ? null : '/dev-card-sample.png',
+    message: kind === 'long'
+      ? 'This year you turned every deadline into a little celebration. Thank you for the late-night fixes, the early-morning coffee runs and the calm voice in every storm. Briz is brighter because you are here, and we cannot wait to see what you build next. Eat well, laugh loudly and win at least one game tonight!'
+      : 'Thank you for the energy you bring to Briz every single day. Tonight is all yours: eat well, laugh loudly and win at least one game!',
+    updated_at: new Date().toISOString(),
+  }
+}
+
+/** Dev-only: the real card pack (public/card-pack-dev.json, kept out of git), photos shrunk like the console does. */
+export async function previewPackCards(): Promise<CardPerson[]> {
+  const { fileToCardPhoto } = await import('./cards')
+  const rows = (await (await fetch('/card-pack-dev.json')).json()) as { name: string; message: string; photo: string }[]
+  return Promise.all(rows.map(async (r, i) => {
+    const photo = await fileToCardPhoto(await (await fetch(r.photo)).blob())
+    return { user_id: `k${i}`, name: r.name, status: 'yes', card: { rsvp_user_id: `k${i}`, message: r.message, photo, updated_at: '' } }
+  }))
+}
+
+/** Dev-only print sample: five people, one without a card yet. */
+export function previewCards(): CardPerson[] {
+  const msgs = [previewWelcome('board')!.message, previewWelcome('long')!.message]
+  return ['Prakriti Karki', 'Rachana Shrestha', 'Sumi Phuyal', 'Madan Lamsal', 'Yunesh Maharjan'].map((name, i) => ({
+    user_id: `p${i}`, name, status: 'yes',
+    card: i === 4 ? null : { rsvp_user_id: `p${i}`, message: msgs[i % 2], photo: '/dev-card-sample.png', updated_at: '' },
+  }))
 }

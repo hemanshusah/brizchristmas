@@ -2,14 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import { supabase } from '../../lib/supabase'
-import { claim, loadMe, loadRoster, saveToken, savedToken, watchGames, type MyState, type RosterEntry } from '../../lib/games/api'
+import { claim, loadMe, loadMyWelcome, loadRoster, saveToken, savedToken, watchGames, type MyState, type MyWelcome, type RosterEntry } from '../../lib/games/api'
 import { ordinal } from '../../lib/games/logic'
 import { Snow } from '../../components/Snow'
 import { StringLights } from '../../components/StringLights'
+import { GamesTabBar } from '../../components/games/GamesTabBar'
 import { HIDDEN_MESSAGE, RevealStage, useRevealTimer, useServerOffset } from '../../components/games/ui'
 import { Standings } from '../../components/games/Standings'
 import { MyRounds } from '../../components/games/MyRounds'
 import { MissionNudge } from '../../components/games/MissionNudge'
+import { WelcomeCard } from '../../components/games/WelcomeCard'
 import { useIsPhone } from '../../components/games/decor'
 import { Bauble, CountUp, GiftTag, RoundGarland, SealedGift, initials, placeTone, pxUnit, teamSwatch } from '../../components/games/decor'
 
@@ -41,7 +43,7 @@ export default function Me() {
     <div className="night relative min-h-screen overflow-x-hidden">
       <StringLights />
       {!phone && <Snow />}
-      <div className="relative z-[2] mx-auto max-w-[480px] px-5 pb-12 pt-[92px]">
+      <div className="relative z-[2] mx-auto max-w-[480px] px-5 pb-32 pt-[92px]">
         <p className="eyebrow">Briz Christmas · Games night</p>
         {!supabase && !preview ? (
           <p className="mt-6">Scores aren’t connected yet.</p>
@@ -51,6 +53,7 @@ export default function Me() {
           <PickName onClaimed={signedIn} />
         )}
       </div>
+      <GamesTabBar />
     </div>
   )
 }
@@ -168,7 +171,18 @@ function PlayerView({ token, preview, onForget }: { token: string; preview: stri
   const [me, setMe] = useState<MyState | null | undefined>(undefined) // undefined = loading, null = unknown link
   const [failed, setFailed] = useState(false)
   const [missionSignal, setMissionSignal] = useState(0)
+  const [welcome, setWelcome] = useState<MyWelcome | null>(null)
+  const [cardOpen, setCardOpen] = useState(false)
   const version = useRef(-1)
+
+  // The personal Christmas card: loaded once (it's large and doesn't change during the night).
+  useEffect(() => {
+    if (import.meta.env.DEV && preview) {
+      import('../../lib/games/preview').then((m) => setWelcome(m.previewWelcome(preview)))
+      return
+    }
+    loadMyWelcome(supabase!, token).then(setWelcome, () => setWelcome(null))
+  }, [token, preview])
 
   const refresh = useCallback(async (v?: number) => {
     if (v != null && v <= version.current) return
@@ -226,6 +240,7 @@ function PlayerView({ token, preview, onForget }: { token: string; preview: stri
           {p.current.status === 'live' ? 'Now playing' : 'Up next'} · {p.current.name}
         </p>
       )}
+      {welcome && <WelcomeCard card={welcome} seenKey={preview ? 'preview' : token.slice(-12)} onOpenChange={setCardOpen} />}
       {p.rounds_total > 0 && <div className="mt-5"><RoundGarland total={p.rounds_total} done={done} live={live} u={pxUnit} /></div>}
 
       {/* Score */}
@@ -300,7 +315,7 @@ function PlayerView({ token, preview, onForget }: { token: string; preview: stri
       <p className="mt-10 text-center text-[13.5px] text-ice/80">
         <Link to="/games" className="underline underline-offset-4">See the full leaderboard</Link>
       </p>
-      <MissionNudge active={nudge} name={first} roundKey={p.current?.id ?? null} onOpen={() => setMissionSignal((n) => n + 1)} />
+      <MissionNudge active={nudge && !cardOpen} name={first} roundKey={p.current?.id ?? null} onOpen={() => setMissionSignal((n) => n + 1)} />
     </main>
   )
 }
