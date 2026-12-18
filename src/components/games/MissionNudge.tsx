@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 
 const KEY = 'briz.games.nudge'
@@ -34,7 +35,8 @@ export function MissionNudge({ active, name, roundKey, onOpen }: { active: boole
   const later = () => { localStorage.setItem(KEY, String(Date.now())); setShow(false) }
   const open = () => { localStorage.setItem(KEY, String(Date.now())); setShow(false); onOpen() }
 
-  return (
+  // Rendered at the top of the page so it covers the games tab bar.
+  return createPortal(
     <MotionConfig reducedMotion="user">
       <AnimatePresence>
         {show && (
@@ -71,6 +73,7 @@ export function MissionNudge({ active, name, roundKey, onOpen }: { active: boole
           </motion.div>
         )}
       </AnimatePresence>
-    </MotionConfig>
+    </MotionConfig>,
+    document.body,
   )
 }

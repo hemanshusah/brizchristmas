@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import type { MyWelcome } from '../../lib/games/api'
 import { ChristmasCard } from './ChristmasCard'
+import { renderCardPng, saveCard } from '../../lib/games/cardImage'
 
 const SEEN_KEY = 'briz.games.card'
 
@@ -14,6 +16,31 @@ export function WelcomeCard({ card, seenKey, onOpenChange }: { card: MyWelcome; 
   useEffect(() => { onOpenChange?.(open) }, [open, onOpenChange])
   const closeBtn = useRef<HTMLButtonElement>(null)
   const first = card.name.split(' ')[0]
+  const [png, setPng] = useState<Blob | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(false)
+
+  // Make the image as soon as the card opens, so tapping Download can open the share sheet
+  // straight away (iPhones only allow that right on the tap).
+  useEffect(() => {
+    if (!open || png) return
+    let live = true
+    renderCardPng(card).then((b) => { if (live) setPng(b) }, () => { if (live) setSaveError(true) })
+    return () => { live = false }
+  }, [open, png, card])
+  useEffect(() => { setPng(null) }, [card])
+
+  const download = async () => {
+    setSaveError(false)
+    setSaving(true)
+    try {
+      await saveCard(png ?? (await renderCardPng(card)), card.name)
+    } catch {
+      setSaveError(true)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   useEffect(() => {
     let seen: string | null = null
@@ -58,7 +85,7 @@ export function WelcomeCard({ card, seenKey, onOpenChange }: { card: MyWelcome; 
         <span aria-hidden="true" className="text-[20px] text-gold transition group-hover:translate-x-0.5">›</span>
       </motion.button>
 
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {open && (
           <motion.div key="card" role="dialog" aria-modal="true" aria-label={`Christmas card for ${first}`}
             className="fixed inset-0 z-50 flex flex-col items-center justify-center px-5 py-6"
@@ -73,15 +100,29 @@ export function WelcomeCard({ card, seenKey, onOpenChange }: { card: MyWelcome; 
                 <ChristmasCard name={card.name} message={card.message} photo={card.photo} />
               </div>
             </motion.div>
-            <motion.button ref={closeBtn} type="button" onClick={close}
-              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }}
-              className="btn btn-primary mt-5 !min-h-[52px] !px-8 !text-[17px]">
-              Let’s play ✦
-            </motion.button>
+            <motion.div className="mt-5 flex flex-wrap items-center justify-center gap-3"
+              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }}>
+              <button type="button" onClick={download} disabled={saving}
+                className="btn btn-ghost !min-h-[52px] !px-6 !text-[16px] text-white">
+                <DownloadIcon />{saving ? 'Saving…' : 'Download'}
+              </button>
+              <button ref={closeBtn} type="button" onClick={close} className="btn btn-primary !min-h-[52px] !px-8 !text-[17px]">
+                Let’s play ✦
+              </button>
+            </motion.div>
+            {saveError && <p role="alert" className="mt-2 text-[13.5px] text-ice">Couldn’t save the card. Try again, or take a screenshot.</p>}
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </>
+  )
+}
+
+function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />
+    </svg>
   )
 }
 
