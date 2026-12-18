@@ -9,6 +9,7 @@ import RunTab from './console/RunTab'
 import TasksTab from './console/TasksTab'
 import ScoresTab from './console/ScoresTab'
 import PrintTab from './console/PrintTab'
+import CardsTab from './console/CardsTab'
 
 /* Organiser games console: /masu/games. Phone first, one-handed. */
 
@@ -37,6 +38,7 @@ const TABS = [
   { id: 'run', label: 'Run' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'scores', label: 'Scores' },
+  { id: 'cards', label: 'Cards' },
   { id: 'print', label: 'Print' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
@@ -201,6 +203,7 @@ function ConsoleBody() {
         {tab === 'run' && <RunTab />}
         {tab === 'tasks' && <TasksTab />}
         {tab === 'scores' && <ScoresTab />}
+        {tab === 'cards' && <CardsTab />}
         {tab === 'print' && <PrintTab />}
       </main>
 

@@ -71,6 +71,34 @@ export const loadRoster = async (sb: SupabaseClient) => check(await sb.rpc('game
 export const claim = async (sb: SupabaseClient, id: string, code: string) =>
   check(await sb.rpc('games_claim', { p_player_id: id, p_code: code })) as ClaimResult
 
+/** The player's own Christmas card (RSVP'd guests only), or null. */
+export interface MyWelcome { name: string; message: string | null; photo: string | null; updated_at: string }
+export const loadMyWelcome = async (sb: SupabaseClient, token: string) =>
+  check(await sb.rpc('games_my_welcome', { p_token: token })) as MyWelcome | null
+
+/* ── Christmas cards (organisers) ────────────────────────────────────────── */
+
+export interface WelcomeRow { rsvp_user_id: string; message: string | null; photo: string | null; updated_at: string }
+export interface CardPerson { user_id: string; name: string; status: string; card: WelcomeRow | null }
+
+/** Everyone who filled the RSVP (and isn't a "no"), with their card if one is saved. */
+export async function loadCards(sb: SupabaseClient): Promise<CardPerson[]> {
+  const [rsvps, cards] = await Promise.all([
+    sb.from('rsvps').select('user_id, name, status').neq('status', 'no').order('name'),
+    sb.from('games_welcome').select('*'),
+  ])
+  const byId = new Map((check(cards) as WelcomeRow[]).map((c) => [c.rsvp_user_id, c]))
+  return (check(rsvps) as Omit<CardPerson, 'card'>[]).map((r) => ({ ...r, card: byId.get(r.user_id) ?? null }))
+}
+export async function saveCard(sb: SupabaseClient, rsvpUserId: string, patch: { message?: string | null; photo?: string | null }) {
+  const { error } = await sb.from('games_welcome').upsert({ rsvp_user_id: rsvpUserId, ...patch }, { onConflict: 'rsvp_user_id' })
+  if (error) throw new Error(error.message)
+}
+export async function deleteCard(sb: SupabaseClient, rsvpUserId: string) {
+  const { error } = await sb.from('games_welcome').delete().eq('rsvp_user_id', rsvpUserId)
+  if (error) throw new Error(error.message)
+}
+
 /* ── Organisers ──────────────────────────────────────────────────────────── */
 
 export async function loadAdmin(sb: SupabaseClient): Promise<AdminData> {

@@ -7,3 +7,5 @@ dist
 *.log
 *.tsbuildinfo
 .claude/
+public/dev-card-sample.png
+card-pack*.json

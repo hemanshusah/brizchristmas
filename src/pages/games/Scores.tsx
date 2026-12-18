@@ -9,6 +9,7 @@ import { PausedBanner, useIsPhone } from '../../components/games/decor'
 import { Bauble, CountUp, GiftTag, RoundGarland, SealedGift, placeTone, pxUnit, tvUnit, useGains, type Unit } from '../../components/games/decor'
 import { useMotionPref } from '../../lib/motionPref'
 import { gamesUrlShort } from '../../lib/site'
+import { GamesTabBar } from '../../components/games/GamesTabBar'
 
 /** Wide landscape screens get the TV layout; phones and portrait screens get a scrolling one. */
 function useWide() {
@@ -80,14 +81,15 @@ export default function Scores() {
     <div className={`night relative ${wide ? 'h-screen overflow-hidden' : 'min-h-screen overflow-x-hidden'}`}>
       <StringLights />
       {!phone && <Snow />}
-      <div className={`relative z-[2] ${wide ? 'flex h-full flex-col px-[3.5vw] pb-[3vh] pt-[11vh]' : 'mx-auto max-w-[560px] px-5 pb-12 pt-[92px]'}`}>
+      <div className={`relative z-[2] ${wide ? 'flex h-full flex-col px-[3.5vw] pb-[3vh] pt-[11vh]' : 'mx-auto max-w-[560px] px-5 pb-32 pt-[92px]'}`}>
         {!(wide && state?.reveal && state.reveal.stage < 4) && <Masthead state={state} u={u} wide={wide} />}
         <div className={wide ? 'mt-[2.5vh] min-h-0 flex-1' : 'mt-6'}>{body}</div>
       </div>
       {state?.reveal?.stage === 4 && <FinalConfetti />}
       {(!live || failed) && state && (
-        <p className="fixed bottom-3 right-4 z-[3] text-ice/80" style={{ fontSize: u(13) }} role="status">Reconnecting…</p>
+        <p className={`fixed right-4 z-[3] text-ice/80 ${wide ? 'bottom-3' : 'bottom-[88px]'}`} style={{ fontSize: u(13) }} role="status">Reconnecting…</p>
       )}
+      {!wide && <GamesTabBar />}
     </div>
   )
 }

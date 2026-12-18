@@ -4,8 +4,11 @@ import { OrganiserGate } from '../../components/OrganiserGate'
 import { supabase } from '../../lib/supabase'
 import { loadAdmin, type AdminData } from '../../lib/games/api'
 import { gamesUrlShort } from '../../lib/site'
+import { loadCards, type CardPerson } from '../../lib/games/api'
+import { ChristmasCard } from '../../components/games/ChristmasCard'
 
-/* Print views: /masu/games/print/cards (welcome cards, two per A4) and /masu/games/print/sheet (backup scoresheet). */
+/* Print views: /masu/games/print/cards (welcome cards, two per A4), /masu/games/print/xmas (personal Christmas cards)
+   and /masu/games/print/sheet (backup scoresheet). */
 
 const PRINT_CSS = `
 @page { size: A4 portrait; margin: 0; }
@@ -34,6 +37,14 @@ const PRINT_CSS = `
 
 export default function Print() {
   const { what } = useParams()
+  if (what === 'xmas') {
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has('preview')) return <XmasCards sample />
+    return (
+      <OrganiserGate title="Christmas cards" docTitle="Christmas cards · Briz Christmas">
+        {() => <XmasCards />}
+      </OrganiserGate>
+    )
+  }
   return (
     <OrganiserGate title={what === 'sheet' ? 'Backup scoresheet' : 'Welcome cards'} docTitle="Print · Briz Christmas Games">
       {() => <PrintBody what={what === 'sheet' ? 'sheet' : 'cards'} />}
@@ -137,5 +148,87 @@ function Sheet({ data, players }: { data: AdminData; players: AdminData['players
         </tbody>
       </table>
     </section>
+  )
+}
+
+/* ── Personal Christmas cards: four A6 cards per A4, or one per A6 sheet ─────────────── */
+
+const XMAS_CSS = `
+@page xa4 { size: A4 portrait; margin: 0; }
+@page xa6 { size: A6 portrait; margin: 0; }
+@media print {
+  html, body { background: #fff !important; }
+  .no-print, header.hero-sky { display: none !important; }
+  .print-root { padding: 0 !important; margin: 0 !important; max-width: none !important; }
+}
+.xa4 { page: xa4; width: 210mm; height: 297mm; display: grid; grid-template-columns: 105mm 105mm; grid-template-rows: 148.5mm 148.5mm;
+  overflow: hidden; break-after: page; background: #fff; position: relative; }
+.xa4 .slot { display: flex; align-items: center; justify-content: center; position: relative; }
+.xa4 .slot .xcard { width: 95mm; }
+.xa4::before, .xa4::after { content: ''; position: absolute; background: #c4cde0; }
+.xa4::before { left: 105mm; top: 0; bottom: 0; width: 0.2mm; }
+.xa4::after { top: 148.5mm; left: 0; right: 0; height: 0.2mm; }
+.xa6 { page: xa6; width: 105mm; height: 148mm; break-after: page; overflow: hidden; background: #fff; }
+.xa6 .xcard { width: 105mm; }
+.xa6 .xcard-in { border-radius: 0; }
+.xa4:last-child, .xa6:last-child { break-after: auto; }
+@media screen {
+  .xa4, .xa6 { margin: 0 auto 8mm; box-shadow: 0 2px 16px rgba(0,0,0,.15); }
+}
+`
+
+function XmasCards({ sample = false }: { sample?: boolean }) {
+  const [people, setPeople] = useState<CardPerson[] | null>(null)
+  const [error, setError] = useState('')
+  const [size, setSize] = useState<'a4' | 'a6'>('a4')
+  const [all, setAll] = useState(false)
+  useEffect(() => {
+    if (import.meta.env.DEV && sample) {
+      import('../../lib/games/preview').then(async (m) => setPeople(new URLSearchParams(location.search).get('preview') === 'pack' ? await m.previewPackCards() : m.previewCards()))
+      return
+    }
+    if (supabase) loadCards(supabase).then(setPeople, (e) => setError((e as Error).message))
+  }, [sample])
+  if (error) return <p role="alert" className="p-6 text-berry">{error}</p>
+  if (!people) return <p className="p-6 text-muted">Loading…</p>
+
+  const list = people.filter((p) => all ? p.card : p.card?.photo && p.card?.message)
+  const missing = people.length - people.filter((p) => p.card?.photo && p.card?.message).length
+  const pages: CardPerson[][] = []
+  const per = size === 'a4' ? 4 : 1
+  for (let i = 0; i < list.length; i += per) pages.push(list.slice(i, i + per))
+  return (
+    <main className="print-root mx-auto px-4 py-6">
+      <style>{XMAS_CSS}</style>
+      <div className="no-print mx-auto mb-5 flex max-w-[210mm] flex-wrap items-center justify-between gap-3">
+        <div className="text-[15px] text-muted">
+          <p>{list.length} cards on {pages.length} {size === 'a4' ? 'A4' : 'A6'} page{pages.length === 1 ? '' : 's'}.{size === 'a4' ? ' Cut on the grey lines.' : ''}</p>
+          {missing > 0 && (
+            <label className="mt-1 flex items-center gap-2 text-[14px]">
+              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+              Include unfinished cards ({missing} missing a photo or message)
+            </label>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="xsize" className="sr-only">Paper</label>
+          <select id="xsize" className="field !min-h-[40px] !w-auto !py-1" value={size} onChange={(e) => setSize(e.target.value as 'a4' | 'a6')}>
+            <option value="a4">4 per A4</option>
+            <option value="a6">1 per A6 card</option>
+          </select>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>Print</button>
+        </div>
+      </div>
+      <p className="no-print mx-auto mb-4 max-w-[210mm] text-[13.5px] text-muted">Print at 100% scale with “Background graphics” turned on, on matte or silk card (250–300 gsm) for the best blue.</p>
+      {pages.map((page, i) => (
+        <section key={i} className={size === 'a4' ? 'xa4' : 'xa6'}>
+          {page.map((p) => (
+            <div key={p.user_id} className="slot">
+              <ChristmasCard name={p.name} message={p.card?.message ?? null} photo={p.card?.photo ?? null} />
+            </div>
+          ))}
+        </section>
+      ))}
+    </main>
   )
 }
